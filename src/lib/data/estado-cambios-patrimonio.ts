@@ -20,11 +20,8 @@ const equitySpecs: Array<{ key: string; agg: Agregacion; where: string }> = [
   { key: "s_3105", agg: "MAX", where: `lvl3 = '3105' and ${BLANK("lvl4")}` },
   { key: "s_32", agg: "MAX", where: `lvl2 = '32' and ${BLANK("lvl3")}` },
   { key: "s_3305", agg: "MAX", where: `lvl3 = '3305' and ${BLANK("lvl4")}` },
-  // MIN − MAX de la clase 36: tomaba la diferencia entre las dos copias de 36050590 que tenía la tabla
-  // de Supabase en 2024. La fuente actual tiene una fila por cuenta, así que da 0 (como ya pasaba en
-  // Supabase para diciembre 2025).
-  { key: "s_36_min", agg: "MIN", where: `lvl2 = '36' and ${BLANK("lvl3")}` },
-  { key: "s_36_max", agg: "MAX", where: `lvl2 = '36' and ${BLANK("lvl3")}` },
+  // Resultado del ejercicio anterior (clase 36): al abrir el año pasa a ejercicios anteriores.
+  { key: "s_36", agg: "MAX", where: `lvl2 = '36' and ${BLANK("lvl3")}` },
   { key: "s_37", agg: "MAX", where: `lvl3 = '3705' and ${BLANK("lvl4")}` },
   { key: "s_39", agg: "MAX", where: `lvl2 = '39' and ${BLANK("lvl3")}` },
 ];
@@ -118,10 +115,8 @@ export async function getEstadoCambiosPatrimonio(cur: Period, empresa: EmpresaId
   const superavit_open       = g("s_32")   * -1;
   const reservas_open        = g("s_3305") * -1;
   const utRet_open           = g("s_39")   * -1;
-  // s_3705 total = 36 + 37 + 39; s_36 = MIN(rollup36) − MAX(rollup36) captures both entries of
-  // account 36050590 (which has two values in DB). ejAnt = s_3705 − utRet = 36 + 37.
-  const s36                  = g("s_36_min") - g("s_36_max");
-  const ejAnt_open           = (s36 + g("s_37")) * -1;
+  // Ejercicios anteriores = 36 (utilidad del año que cierra) + 37.
+  const ejAnt_open           = (g("s_36") + g("s_37")) * -1;
   const utilidadPeriodo = pnl.filas.find((f) => f.label === "Utilidad del Periodo")?.actual ?? 0;
 
   // 3. Build rows

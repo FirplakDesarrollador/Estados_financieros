@@ -9,48 +9,10 @@ import { getBalanceGeneral, alinearSituacionFinanciera, ultimoDiaMes, type FilaS
 import { getEmpresa, isConsolidado } from "@/lib/companies";
 import { buildHojaResultados } from "./hoja-resultados";
 import { buildHojaCosto } from "./hoja-costo";
+import { buildHojaPatrimonio } from "./hoja-patrimonio";
 import { getEstadoCambiosPatrimonio } from "@/lib/data/estado-cambios-patrimonio";
-import { nombreMes, formatMiles, formatPorcentaje } from "@/lib/format";
+import { nombreMes } from "@/lib/format";
 import type { Period } from "@/lib/data/estado-costo-mensual";
-
-// ─── Helpers ────────────────────────────────────────────────────────────────
-
-function pct(v: number | null | undefined) {
-  return v === null || v === undefined ? "" : formatPorcentaje(v);
-}
-
-function varPct(actual: number, ant: number): string {
-  if (ant === 0) return "";
-  return formatPorcentaje((actual - ant) / ant);
-}
-
-type Row = unknown[];
-const SEP: Row = [];
-
-function titulo(text: string): Row { return [text]; }
-function subtitulo(text: string): Row { return [text]; }
-
-// ─── Estilo ──────────────────────────────────────────────────────────────────
-
-function applyStyles(ws: XLSX.WorkSheet, boldRows: number[], grayRows: number[]) {
-  const range = XLSX.utils.decode_range(ws["!ref"] ?? "A1");
-  ws["!cols"] = Array.from({ length: range.e.c + 1 }, (_, i) =>
-    i === 0 ? { wch: 46 } : { wch: 20 },
-  );
-  for (let r = range.s.r; r <= range.e.r; r++) {
-    for (let c = range.s.c; c <= range.e.c; c++) {
-      const addr = XLSX.utils.encode_cell({ r, c });
-      if (!ws[addr]) continue;
-      const isBold = boldRows.includes(r);
-      const isGray = grayRows.includes(r);
-      ws[addr].s = {
-        font: { bold: isBold },
-        fill: isGray ? { fgColor: { rgb: "E2E8F0" } } : undefined,
-      };
-    }
-  }
-  return ws;
-}
 
 // ─── Hoja: Estado de Situación Financiera (igual a la app, lado a lado) ─────
 //
@@ -133,50 +95,6 @@ function buildSituacionFinanciera(
     { wch: 9 }, { wch: 40 }, { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 10 },
   ];
   return ws;
-}
-
-// ─── Hoja: Cambios en el Patrimonio ─────────────────────────────────────────
-
-function buildPatrimonio(
-  data: Awaited<ReturnType<typeof getEstadoCambiosPatrimonio>>,
-): { rows: Row[]; boldRows: number[]; grayRows: number[] } {
-  const { periodo, filas } = data;
-
-  const rows: Row[] = [];
-  const boldRows: number[] = [];
-  const grayRows: number[] = [];
-
-  const push = (...r: Row[]) => rows.push(...r);
-  const bold = () => boldRows.push(rows.length - 1);
-  const gray = () => grayRows.push(rows.length - 1);
-
-  push(titulo("ESTADO DE CAMBIOS EN EL PATRIMONIO"));
-  push(subtitulo(`Al ${nombreMes(periodo.mes)} ${periodo.anio} — Cifras en miles de pesos`));
-  push(SEP);
-  push(["Concepto", "Capital Social", "Superávit Capital", "Reservas", "Resultados Ejercicio", "Ej. Anteriores", "Ut. Retenidas", "Total"]); bold(); gray();
-  push(SEP);
-
-  for (const f of filas) {
-    push([
-      f.label,
-      formatMiles(f.valores.capitalSocial),
-      formatMiles(f.valores.superavitCapital),
-      formatMiles(f.valores.reservas),
-      formatMiles(f.valores.resultadosEjercicio),
-      formatMiles(f.valores.resultadosEjAnteriores),
-      formatMiles(f.valores.utilidadesRetenidas),
-      formatMiles(f.valores.total),
-    ]); if (f.destacado) { bold(); gray(); }
-  }
-
-  return { rows, boldRows, grayRows };
-}
-
-// ─── Crear WorkSheet desde rows + estilos ────────────────────────────────────
-
-function makeSheet(build: { rows: Row[]; boldRows: number[]; grayRows: number[] }): XLSX.WorkSheet {
-  const ws = XLSX.utils.aoa_to_sheet(build.rows);
-  return applyStyles(ws, build.boldRows, build.grayRows);
 }
 
 // ─── Handler GET ────────────────────────────────────────────────────────────
@@ -285,7 +203,7 @@ export async function GET(req: NextRequest) {
     ),
     "P5 Estado del costo",
   );
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildPatrimonio(patrimonio)), "Cambios Patrimonio");
+  XLSX.utils.book_append_sheet(wb, buildHojaPatrimonio(patrimonio), "P7 Estado cambios patrimonio");
 
   const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 
