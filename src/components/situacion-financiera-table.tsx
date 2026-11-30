@@ -1,24 +1,10 @@
-import type { FilaSF } from "@/lib/data/balance-general";
+import { alinearSituacionFinanciera, ultimoDiaMes, type FilaSF } from "@/lib/data/balance-general";
 import { formatPorcentaje, nombreMes } from "@/lib/format";
 
 // Valores en miles de pesos, sin símbolo (formato de estado financiero).
 function miles(value: number): string {
   const scaled = Math.round(value / 1000);
   return (scaled === 0 ? 0 : scaled).toLocaleString("es-CO"); // evita "-0"
-}
-
-const VACIA: FilaSF = { label: "", actual: 0, anterior: 0, variacion: 0, porcentajeVariacion: null, tipo: "espacio" };
-
-function visibles(filas: FilaSF[]): FilaSF[] {
-  return filas.filter((f) => !(f.ocultarSiCero && f.actual === 0 && f.anterior === 0));
-}
-
-// Iguala el número de filas de ambos lados insertando espacios antes del gran total,
-// para que TOTAL ACTIVOS y TOTAL DEL PASIVO + PATRIMONIO queden en la misma línea.
-function igualar(filas: FilaSF[], largo: number): FilaSF[] {
-  if (filas.length >= largo) return filas;
-  const relleno = Array.from({ length: largo - filas.length }, () => VACIA);
-  return [...filas.slice(0, -1), ...relleno, filas[filas.length - 1]];
 }
 
 function Celdas({ f, lado }: { f: FilaSF; lado: "izq" | "der" }) {
@@ -72,12 +58,12 @@ function Celdas({ f, lado }: { f: FilaSF; lado: "izq" | "der" }) {
   );
 }
 
-function Encabezado({ mes, anioActual, anioAnterior, lado }: { mes: string; anioActual: number; anioAnterior: number; lado: "izq" | "der" }) {
+function Encabezado({ mes, dia, anioActual, anioAnterior, lado }: { mes: string; dia: number; anioActual: number; anioAnterior: number; lado: "izq" | "der" }) {
   const borde = lado === "der" ? "border-l-8 border-l-slate-50" : "";
   return (
     <>
       <th className={`pb-2 ${borde}`} />
-      <th className="pb-2 text-left text-xs font-bold text-slate-900">Al 31 de {mes}</th>
+      <th className="pb-2 text-left text-xs font-bold text-slate-900">Al {dia} de {mes}</th>
       <th className="pb-2 pr-3 text-right text-xs font-bold text-slate-900">
         <div className="text-[10px] uppercase tracking-wide text-slate-500">{mes}</div>
         {anioActual}
@@ -109,12 +95,9 @@ export function SituacionFinancieraTable({
   anioActual: number;
   anioAnterior: number;
 }) {
-  const izq0 = visibles(activos);
-  const der0 = visibles(pasivosPatrimonio);
-  const largo = Math.max(izq0.length, der0.length);
-  const izq = igualar(izq0, largo);
-  const der = igualar(der0, largo);
+  const [izq, der] = alinearSituacionFinanciera(activos, pasivosPatrimonio);
   const nombre = nombreMes(mes);
+  const dia = ultimoDiaMes({ anio: anioActual, mes });
 
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -123,8 +106,8 @@ export function SituacionFinancieraTable({
         <table className="w-full min-w-[1000px] border-collapse">
           <thead>
             <tr className="align-bottom">
-              <Encabezado mes={nombre} anioActual={anioActual} anioAnterior={anioAnterior} lado="izq" />
-              <Encabezado mes={nombre} anioActual={anioActual} anioAnterior={anioAnterior} lado="der" />
+              <Encabezado mes={nombre} dia={dia} anioActual={anioActual} anioAnterior={anioAnterior} lado="izq" />
+              <Encabezado mes={nombre} dia={dia} anioActual={anioActual} anioAnterior={anioAnterior} lado="der" />
             </tr>
           </thead>
           <tbody>

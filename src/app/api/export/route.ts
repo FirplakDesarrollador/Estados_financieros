@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import * as XLSX from "xlsx";
+import * as XLSX from "xlsx-js-style";
 import { getEstadoCostoMensual, getDetalleCostoMensual } from "@/lib/data/estado-costo-mensual";
 import { DEFAULT_EMPRESA } from "@/lib/companies";
 import { getEstadoCostoAcumulado, getDetalleCostoAcumulado } from "@/lib/data/estado-costo-acumulado";
 import { getEstadoResultadosMensual } from "@/lib/data/estado-resultados-mensual";
 import { getEstadoResultadosAcumulado } from "@/lib/data/estado-resultados-acumulado";
-import { getBalanceGeneral } from "@/lib/data/balance-general";
+import { getBalanceGeneral, alinearSituacionFinanciera, ultimoDiaMes, type FilaSF } from "@/lib/data/balance-general";
+import { getEmpresa } from "@/lib/companies";
 import { getEstadoCambiosPatrimonio } from "@/lib/data/estado-cambios-patrimonio";
 import { nombreMes, formatMiles, formatPorcentaje } from "@/lib/format";
 import type { Period } from "@/lib/data/estado-costo-mensual";
@@ -250,42 +251,88 @@ function buildResultados(
   return { rows, boldRows, grayRows };
 }
 
-// ─── Hoja: Balance con detalle ───────────────────────────────────────────────
+// ─── Hoja: Estado de Situación Financiera (igual a la app, lado a lado) ─────
+//
+// Columnas: A código | B cuenta | C año actual | D año anterior | E var $ | F var %
+//           G (separador)
+//           H código | I cuenta | J año actual | K año anterior | L var $ | M var %
+// Valores numéricos en miles de pesos (formato con negativos en rojo).
+// Los estilos (.s: negrilla, rellenos, bordes) los escribe xlsx-js-style.
 
-function buildBalance(
+const FMT_MILES = "#,##0;[Red]-#,##0;0";
+const FMT_PCT = "0.00%;[Red]-0.00%";
+
+type Estilo = Record<string, unknown>;
+
+function buildSituacionFinanciera(
   data: Awaited<ReturnType<typeof getBalanceGeneral>>,
-  seccion: "activos" | "pasivosPatrimonio",
-  tituloStr: string,
-): { rows: Row[]; boldRows: number[]; grayRows: number[] } {
-  const filas = data[seccion];
-  const colA = `${data.periodoActual.anio}`;
-  const colB = `${data.periodoAnterior.anio}`;
+  nombreEmpresa: string,
+): XLSX.WorkSheet {
+  const ws: XLSX.WorkSheet = {};
+  const [izq, der] = alinearSituacionFinanciera(data.detalleActivos, data.detallePasivosPatrimonio);
+  const mes = nombreMes(data.periodoActual.mes);
+  const dia = ultimoDiaMes(data.periodoActual);
 
-  const rows: Row[] = [];
-  const boldRows: number[] = [];
-  const grayRows: number[] = [];
+  const borde = (estilo: "thin" | "double") => ({ bottom: { style: estilo, color: { rgb: "64748B" } } });
+  const set = (r: number, c: number, v: string | number, z?: string, s?: Estilo) => {
+    ws[XLSX.utils.encode_cell({ r, c })] = { v, t: typeof v === "number" ? "n" : "s", ...(z ? { z } : {}), ...(s ? { s } : {}) };
+  };
 
-  const push = (...r: Row[]) => rows.push(...r);
-  const bold = () => boldRows.push(rows.length - 1);
-  const gray = () => grayRows.push(rows.length - 1);
+  // Encabezado del documento
+  set(0, 0, nombreEmpresa.toUpperCase(), undefined, { font: { bold: true, sz: 13 } });
+  set(1, 0, "ESTADO DE SITUACIÓN FINANCIERA", undefined, { font: { bold: true, sz: 12 } });
+  set(2, 0, "Cifras en miles de pesos", undefined, { font: { italic: true, color: { rgb: "94A3B8" } } });
 
-  push(titulo(tituloStr));
-  push(subtitulo(`${colA} vs ${colB} — Cifras en miles de pesos`));
-  push(SEP);
-  push(["Concepto", colA, colB, "Variación", "% Variación"]); bold(); gray();
-  push(SEP);
-
-  for (const f of filas) {
-    push([
-      f.label,
-      formatMiles(f.actual),
-      formatMiles(f.anterior),
-      formatMiles(f.actual - f.anterior),
-      varPct(f.actual, f.anterior),
-    ]); if (f.destacado) { bold(); gray(); }
+  // Encabezado de columnas (filas 4 y 5)
+  const H1 = 4, H2 = 5;
+  const enc: Estilo = { font: { bold: true }, alignment: { horizontal: "right" } };
+  for (const base of [0, 7]) {
+    set(H2, base + 1, `Al ${dia} de ${mes}`, undefined, { font: { bold: true } });
+    set(H1, base + 2, mes.toUpperCase(), undefined, enc);
+    set(H2, base + 2, data.periodoActual.anio, "0", { ...enc, border: borde("thin") });
+    set(H1, base + 3, mes.toUpperCase(), undefined, enc);
+    set(H2, base + 3, data.periodoAnterior.anio, "0", { ...enc, border: borde("thin") });
+    set(H1, base + 4, "Variación", undefined, enc);
+    set(H2, base + 4, "$", undefined, { ...enc, border: borde("thin") });
+    set(H1, base + 5, "Variación", undefined, enc);
+    set(H2, base + 5, "%", undefined, { ...enc, border: borde("thin") });
   }
 
-  return { rows, boldRows, grayRows };
+  const escribir = (f: FilaSF, r: number, base: number) => {
+    if (f.tipo === "espacio") return;
+    if (f.tipo === "seccion") {
+      const principal = f.label === "ACTIVO" || f.label === "PASIVO" || f.label === "PATRIMONIO";
+      set(r, base + 1, f.label, undefined, { font: { bold: true, underline: principal } });
+      return;
+    }
+    const negrilla = f.tipo !== "detalle";
+    const fondo = f.tipo === "granTotal" ? { fgColor: { rgb: "E2E8F0" } } : f.tipo === "total" ? { fgColor: { rgb: "F1F5F9" } } : undefined;
+    const linea = f.tipo === "granTotal" ? borde("double") : f.tipo === "grupo" || f.tipo === "total" ? borde("thin") : undefined;
+    const sTexto: Estilo = { font: { bold: negrilla }, ...(fondo ? { fill: fondo } : {}), ...(f.tipo === "detalle" ? { alignment: { indent: 1 } } : {}) };
+    const sNum: Estilo = { font: { bold: negrilla }, ...(fondo ? { fill: fondo } : {}), ...(linea ? { border: linea } : {}) };
+
+    if (f.codigo) set(r, base, f.codigo, undefined, { font: { color: { rgb: "94A3B8" }, sz: 9 }, ...(fondo ? { fill: fondo } : {}) });
+    set(r, base + 1, f.label, undefined, sTexto);
+    set(r, base + 2, Math.round(f.actual / 1000), FMT_MILES, sNum);
+    set(r, base + 3, Math.round(f.anterior / 1000), FMT_MILES, sNum);
+    set(r, base + 4, Math.round(f.variacion / 1000), FMT_MILES, sNum);
+    if (f.porcentajeVariacion !== null) set(r, base + 5, f.porcentajeVariacion, FMT_PCT, sNum);
+  };
+
+  const INICIO = 7;
+  izq.forEach((f, i) => {
+    escribir(f, INICIO + i, 0);
+    escribir(der[i], INICIO + i, 7);
+  });
+
+  const ultima = INICIO + izq.length - 1;
+  ws["!ref"] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: ultima, c: 12 } });
+  ws["!cols"] = [
+    { wch: 9 }, { wch: 44 }, { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 10 },
+    { wch: 3 },
+    { wch: 9 }, { wch: 40 }, { wch: 13 }, { wch: 13 }, { wch: 13 }, { wch: 10 },
+  ];
+  return ws;
 }
 
 // ─── Hoja: Cambios en el Patrimonio ─────────────────────────────────────────
@@ -371,8 +418,8 @@ export async function GET(req: NextRequest) {
 
   const wb = XLSX.utils.book_new();
 
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoMensual(costoMen, detMen)), "Costo Mensual");
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoAcumulado(costoAcum, detAcum)), "Costo Acumulado");
+  // Mismo orden que el menú de la app.
+  XLSX.utils.book_append_sheet(wb, buildSituacionFinanciera(balance, getEmpresa(empresa).nombre), "Situación Financiera");
   XLSX.utils.book_append_sheet(
     wb,
     makeSheet(buildResultados(
@@ -395,8 +442,8 @@ export async function GET(req: NextRequest) {
     )),
     "Result. Acumulado",
   );
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildBalance(balance, "activos", "BALANCE GENERAL — ACTIVOS")), "Balance Activos");
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildBalance(balance, "pasivosPatrimonio", "BALANCE GENERAL — PASIVOS Y PATRIMONIO")), "Balance Pasivos");
+  XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoMensual(costoMen, detMen)), "Costo Mensual");
+  XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoAcumulado(costoAcum, detAcum)), "Costo Acumulado");
   XLSX.utils.book_append_sheet(wb, makeSheet(buildPatrimonio(patrimonio)), "Cambios Patrimonio");
 
   const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });

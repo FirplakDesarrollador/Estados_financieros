@@ -290,6 +290,30 @@ function mergeBalance(a: BalanceGeneral, b: BalanceGeneral): BalanceGeneral {
   };
 }
 
+// ─── Presentación lado a lado (app y Excel) ──────────────────────────────────
+
+const FILA_VACIA: FilaSF = { label: "", actual: 0, anterior: 0, variacion: 0, porcentajeVariacion: null, tipo: "espacio" };
+
+// Quita las filas ocultables en cero e iguala el largo de ambos lados insertando
+// espacios antes del gran total, para que TOTAL ACTIVOS y TOTAL DEL PASIVO +
+// PATRIMONIO queden en la misma fila.
+export function alinearSituacionFinanciera(activos: FilaSF[], pasivosPatrimonio: FilaSF[]): [FilaSF[], FilaSF[]] {
+  const visibles = (filas: FilaSF[]) => filas.filter((f) => !(f.ocultarSiCero && f.actual === 0 && f.anterior === 0));
+  const izq = visibles(activos);
+  const der = visibles(pasivosPatrimonio);
+  const largo = Math.max(izq.length, der.length);
+  const igualar = (filas: FilaSF[]) =>
+    filas.length >= largo
+      ? filas
+      : [...filas.slice(0, -1), ...Array.from({ length: largo - filas.length }, () => FILA_VACIA), filas[filas.length - 1]];
+  return [igualar(izq), igualar(der)];
+}
+
+// "Al 31 de Octubre", "Al 30 de Noviembre"…
+export function ultimoDiaMes(p: Period): number {
+  return new Date(p.anio, p.mes, 0).getDate();
+}
+
 type Valores = ReturnType<typeof computeFrom>;
 
 function construirDetalle(actual: Valores, anterior: Valores) {
