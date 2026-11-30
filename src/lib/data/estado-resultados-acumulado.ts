@@ -1,6 +1,7 @@
 import type { Period } from "./estado-costo-mensual";
 import { EMPRESA_SINGLE_IDS, isConsolidado, DEFAULT_EMPRESA, type EmpresaId } from "@/lib/companies";
 import { balanceDelMes, valorBalance } from "./fuente";
+import { sumarValores } from "./estado-resultados-mensual";
 
 // Versión acumulada del Estado de Resultados: usa saldo_final (YTD) en lugar de saldo_del_mes.
 // La comparación es contra el mismo mes del año anterior (no el mes anterior).
@@ -181,12 +182,14 @@ function computeFrom(row: Raw, suffix: "cur" | "prev", empresa: EmpresaId) {
 
   const utilidadAntesImpuestos = utilidadOperacional - gastosNoOperativos + ingresosNoOperativos;
   const provisionImpuestoRenta = g("s_54");
+  const provisionImpuestoViventta = esViventta ? provisionImpuestoRenta : 0;
+  const provisionImpuestoFirplak = provisionImpuestoRenta - provisionImpuestoViventta;
   const utilidadPeriodo = utilidadAntesImpuestos - provisionImpuestoRenta;
 
   return {
     totalVentasNetas, totalCostoVentas, utilidadBrutaVentas, gastosOperativos,
     utilidadOperacional, ingresosNoOperativos, gastosNoOperativos, utilidadAntesImpuestos,
-    provisionImpuestoRenta, utilidadPeriodo,
+    provisionImpuestoRenta, provisionImpuestoFirplak, provisionImpuestoViventta, utilidadPeriodo,
     ventasNacionales, ventasExportaciones, ventasServicios, ventasViventta, ventasMP,
     devolucionesFirplak, devolucionesViventta, devolucionesVentas, descuentosFinancierosVentas,
     viventta505, viventta510, viventta515,
@@ -212,9 +215,12 @@ export type FilaResultadoAcumulado = {
   sectionHeader?: string;
 };
 
+export type ValoresResultadoAcumulado = ReturnType<typeof computeFrom>;
+
 export type EstadoResultadosAcumulado = {
   periodoActual: Period;
   periodoAnterior: Period;
+  valores: { actual: ValoresResultadoAcumulado; anterior: ValoresResultadoAcumulado };
   filas: FilaResultadoAcumulado[];
   detalles: {
     ventasNetas: FilaResultadoAcumulado[];
@@ -246,6 +252,10 @@ function mergeResultadosAcumulado(a: EstadoResultadosAcumulado, b: EstadoResulta
   return {
     periodoActual: a.periodoActual,
     periodoAnterior: a.periodoAnterior,
+    valores: {
+      actual: sumarValores(a.valores.actual, b.valores.actual),
+      anterior: sumarValores(a.valores.anterior, b.valores.anterior),
+    },
     filas: mergeFilas(a.filas, b.filas),
     detalles: {
       ventasNetas: mergeFilas(a.detalles.ventasNetas, b.detalles.ventasNetas),
@@ -335,5 +345,5 @@ export async function getEstadoResultadosAcumulado(cur: Period, empresa: Empresa
     ],
   };
 
-  return { periodoActual: cur, periodoAnterior: prev, filas, detalles };
+  return { periodoActual: cur, periodoAnterior: prev, valores: { actual, anterior }, filas, detalles };
 }

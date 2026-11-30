@@ -7,6 +7,7 @@ import { getEstadoResultadosMensual } from "@/lib/data/estado-resultados-mensual
 import { getEstadoResultadosAcumulado } from "@/lib/data/estado-resultados-acumulado";
 import { getBalanceGeneral, alinearSituacionFinanciera, ultimoDiaMes, type FilaSF } from "@/lib/data/balance-general";
 import { getEmpresa } from "@/lib/companies";
+import { buildHojaResultados } from "./hoja-resultados";
 import { getEstadoCambiosPatrimonio } from "@/lib/data/estado-cambios-patrimonio";
 import { nombreMes, formatMiles, formatPorcentaje } from "@/lib/format";
 import type { Period } from "@/lib/data/estado-costo-mensual";
@@ -190,67 +191,6 @@ function buildCostoAcumulado(
   return { rows, boldRows, grayRows };
 }
 
-// ─── Hoja: Resultados (Mensual & Acumulado) con detalle ─────────────────────
-
-type FilaR = { label: string; actual: number; mesAnterior: number; destacado?: boolean };
-
-function buildResultados(
-  filas: FilaR[],
-  detalles: {
-    ventasNetas: FilaR[];
-    costoVentas: FilaR[];
-    gastosOperativos: FilaR[];
-    ingresosNoOperativos: FilaR[];
-    gastosNoOperativos: FilaR[];
-  },
-  tituloStr: string,
-  subtituloStr: string,
-  colA: string,
-  colB: string,
-): { rows: Row[]; boldRows: number[]; grayRows: number[] } {
-  const rows: Row[] = [];
-  const boldRows: number[] = [];
-  const grayRows: number[] = [];
-
-  const push = (...r: Row[]) => rows.push(...r);
-  const bold = () => boldRows.push(rows.length - 1);
-  const gray = () => grayRows.push(rows.length - 1);
-
-  const detRow = (f: FilaR, indent = "    "): Row => [
-    `${indent}${f.label}`,
-    formatMiles(f.actual),
-    formatMiles(f.mesAnterior),
-    formatMiles(f.actual - f.mesAnterior),
-    varPct(f.actual, f.mesAnterior),
-  ];
-
-  push(titulo(tituloStr));
-  push(subtitulo(subtituloStr));
-  push(SEP);
-  push(["Concepto", colA, colB, "Variación", "% Variación"]); bold(); gray();
-  push(SEP);
-
-  // Map label → detail section
-  const detailMap: Record<string, FilaR[]> = {
-    "Ventas Netas": detalles.ventasNetas,
-    "Costo de Ventas": detalles.costoVentas,
-    "Gastos Operativos": detalles.gastosOperativos,
-    "Ingresos No Operativos": detalles.ingresosNoOperativos,
-    "Gastos No Operativos": detalles.gastosNoOperativos,
-  };
-
-  for (const f of filas) {
-    push(detRow(f, "")); bold(); if (f.destacado) gray();
-    const sub = detailMap[f.label];
-    if (sub?.length) {
-      push(...sub.map((s) => detRow(s)));
-      push(SEP);
-    }
-  }
-
-  return { rows, boldRows, grayRows };
-}
-
 // ─── Hoja: Estado de Situación Financiera (igual a la app, lado a lado) ─────
 //
 // Columnas: A código | B cuenta | C año actual | D año anterior | E var $ | F var %
@@ -392,11 +332,15 @@ export async function GET(req: NextRequest) {
   const cur: Period = { anio, mes };
 
   // Fetch all data in parallel (detail calls are cache hits after main calls resolve)
-  const [costoMen, costoAcum, resultMen, resultAcum, balance, patrimonio] = await Promise.all([
+  const anioAnt: Period = { anio: anio - 1, mes };
+  const [costoMen, costoAcum, resultMen, resultAcum, resultMenAnioAnt, resultAcumAnioAnt, balance, patrimonio] = await Promise.all([
     getEstadoCostoMensual(cur, empresa),
     getEstadoCostoAcumulado(cur, empresa),
     getEstadoResultadosMensual(cur, empresa),
     getEstadoResultadosAcumulado(cur, empresa),
+    // Informe de Junta: mismo mes del año anterior (P3) y acumulado de hace 2 años (P4)
+    getEstadoResultadosMensual(anioAnt, empresa),
+    getEstadoResultadosAcumulado(anioAnt, empresa),
     getBalanceGeneral(cur, empresa),
     getEstadoCambiosPatrimonio(cur, empresa),
   ]);
@@ -410,37 +354,42 @@ export async function GET(req: NextRequest) {
   const detMen = Object.fromEntries(RUBROS_MENSUAL.map((r, i) => [r, detMenArr[i]]));
   const detAcum = Object.fromEntries(RUBROS_ACUMUL.map((r, i) => [r, detAcumArr[i]]));
 
-  // Build resultados columns
-  const colAMen = `${nombreMes(resultMen.periodoActual.mes)} ${resultMen.periodoActual.anio}`;
-  const colBMen = `${nombreMes(resultMen.periodoAnterior.mes)} ${resultMen.periodoAnterior.anio}`;
-  const colAAcum = `Acum. ${resultAcum.periodoActual.anio}`;
-  const colBAcum = `Acum. ${resultAcum.periodoAnterior.anio}`;
-
   const wb = XLSX.utils.book_new();
 
   // Mismo orden que el menú de la app.
   XLSX.utils.book_append_sheet(wb, buildSituacionFinanciera(balance, getEmpresa(empresa).nombre), "Situación Financiera");
+
+  const abr = (p: Period) => `${nombreMes(p.mes).slice(0, 3).toUpperCase()} ${p.anio}`;
+  const pm = resultMen.periodoAnterior;
   XLSX.utils.book_append_sheet(
     wb,
-    makeSheet(buildResultados(
-      resultMen.filas,
-      resultMen.detalles,
-      "ESTADO DE RESULTADO INTEGRAL MENSUAL",
-      `${colAMen} vs ${colBMen}`,
-      colAMen, colBMen,
-    )),
-    "Result. Mensual",
+    buildHojaResultados({
+      titulo: "ESTADO DE RESULTADOS MENSUAL",
+      tipo: "Mensual",
+      periodos: [
+        { mes: nombreMes(mes), anio, valores: resultMen.valores.actual },
+        { mes: nombreMes(pm.mes), anio: pm.anio, valores: resultMen.valores.anterior },
+        { mes: nombreMes(mes), anio: anio - 1, valores: resultMenAnioAnt.valores.actual },
+      ],
+      variacion12: `Variación ${abr(cur)} - ${abr(pm)}`,
+      variacion13: `Variación ${abr(cur)} - ${abr(anioAnt)}`,
+    }),
+    "P3 EdeR mensual",
   );
   XLSX.utils.book_append_sheet(
     wb,
-    makeSheet(buildResultados(
-      resultAcum.filas,
-      resultAcum.detalles,
-      "ESTADO DE RESULTADO INTEGRAL ACUMULADO",
-      `Acumulado a ${resultAcum.periodoActual.mes}/${resultAcum.periodoActual.anio} vs ${resultAcum.periodoAnterior.mes}/${resultAcum.periodoAnterior.anio}`,
-      colAAcum, colBAcum,
-    )),
-    "Result. Acumulado",
+    buildHojaResultados({
+      titulo: "ESTADO DEL RESULTADO INTEGRAL",
+      tipo: "Acumulado",
+      periodos: [
+        { mes: nombreMes(mes), anio, valores: resultAcum.valores.actual },
+        { mes: nombreMes(mes), anio: anio - 1, valores: resultAcum.valores.anterior },
+        { mes: nombreMes(mes), anio: anio - 2, valores: resultAcumAnioAnt.valores.anterior },
+      ],
+      variacion12: `VARIACIÓN ${anio}-${anio - 1}`,
+      variacion13: `VARIACIÓN ${anio}-${anio - 2}`,
+    }),
+    "P4 EdeR acumulado",
   );
   XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoMensual(costoMen, detMen)), "Costo Mensual");
   XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoAcumulado(costoAcum, detAcum)), "Costo Acumulado");

@@ -191,12 +191,14 @@ function computeFrom(row: Raw, suffix: "cur" | "prev", empresa: EmpresaId) {
 
   const utilidadAntesImpuestos = utilidadOperacional - gastosNoOperativos + ingresosNoOperativos;
   const provisionImpuestoRenta = g("s_54");
+  const provisionImpuestoViventta = esViventta ? provisionImpuestoRenta : 0;
+  const provisionImpuestoFirplak = provisionImpuestoRenta - provisionImpuestoViventta;
   const utilidadPeriodo = utilidadAntesImpuestos - provisionImpuestoRenta;
 
   return {
     totalVentasNetas, totalCostoVentas, utilidadBrutaVentas, gastosOperativos,
     utilidadOperacional, ingresosNoOperativos, gastosNoOperativos, utilidadAntesImpuestos,
-    provisionImpuestoRenta, utilidadPeriodo,
+    provisionImpuestoRenta, provisionImpuestoFirplak, provisionImpuestoViventta, utilidadPeriodo,
     // Sub-componentes Ventas
     ventasNacionales, ventasExportaciones, ventasServicios, ventasViventta, ventasMP,
     devolucionesFirplak, devolucionesViventta, devolucionesVentas, descuentosFinancierosVentas,
@@ -227,9 +229,20 @@ export type FilaResultado = {
   sectionHeader?: string;
 };
 
+// Todos los valores calculados (en pesos), para formatos que desglosan más que la
+// pantalla (p. ej. el informe de Junta en Excel).
+export type ValoresResultado = ReturnType<typeof computeFrom>;
+
+export function sumarValores<T extends Record<string, number>>(a: T, b: T): T {
+  const out = { ...a };
+  for (const k of Object.keys(b) as (keyof T)[]) out[k] = ((a[k] ?? 0) + b[k]) as T[keyof T];
+  return out;
+}
+
 export type EstadoResultadosMensual = {
   periodoActual: Period;
   periodoAnterior: Period;
+  valores: { actual: ValoresResultado; anterior: ValoresResultado };
   filas: FilaResultado[];
   detalles: {
     ventasNetas: FilaResultado[];
@@ -261,6 +274,10 @@ function mergeResultadosMensual(a: EstadoResultadosMensual, b: EstadoResultadosM
   return {
     periodoActual: a.periodoActual,
     periodoAnterior: a.periodoAnterior,
+    valores: {
+      actual: sumarValores(a.valores.actual, b.valores.actual),
+      anterior: sumarValores(a.valores.anterior, b.valores.anterior),
+    },
     filas: mergeFilas(a.filas, b.filas),
     detalles: {
       ventasNetas: mergeFilas(a.detalles.ventasNetas, b.detalles.ventasNetas),
@@ -350,5 +367,5 @@ export async function getEstadoResultadosMensual(cur: Period, empresa: EmpresaId
     ],
   };
 
-  return { periodoActual: cur, periodoAnterior: prev, filas, detalles };
+  return { periodoActual: cur, periodoAnterior: prev, valores: { actual, anterior }, filas, detalles };
 }
