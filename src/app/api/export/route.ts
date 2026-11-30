@@ -162,7 +162,7 @@ export async function GET(req: NextRequest) {
       variacion12: `Variación ${abr(cur)} - ${abr(pm)}`,
       variacion13: `Variación ${abr(cur)} - ${abr(anioAnt)}`,
     }),
-    "P3 EdeR mensual",
+    "Estado de Resultados Mensual",
   );
   XLSX.utils.book_append_sheet(
     wb,
@@ -177,7 +177,7 @@ export async function GET(req: NextRequest) {
       variacion12: `VARIACIÓN ${anio}-${anio - 1}`,
       variacion13: `VARIACIÓN ${anio}-${anio - 2}`,
     }),
-    "P4 EdeR acumulado",
+    "Estado de Resultados Acumulado",
   );
   const pmCosto = detMenArr[0].periodoAnterior;
   XLSX.utils.book_append_sheet(
@@ -201,9 +201,12 @@ export async function GET(req: NextRequest) {
         ventas: par(resultMen.valores, "totalVentasNetas"),
       },
     ),
-    "P5 Estado del costo",
+    "Estado del Costo",
   );
-  XLSX.utils.book_append_sheet(wb, buildHojaPatrimonio(patrimonio), "P7 Estado cambios patrimonio");
+  XLSX.utils.book_append_sheet(wb, buildHojaPatrimonio(patrimonio), "Cambios en el Patrimonio");
+
+  const nombreEmpresaArchivo = consolidado ? "Consolidado" : getEmpresa(empresa).nombreCorto;
+  const nombreArchivo = `Estados_Financieros_${nombreEmpresaArchivo}_${nombreMes(mes)}_${anio}.xlsx`;
 
   const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
 
@@ -211,7 +214,7 @@ export async function GET(req: NextRequest) {
     status: 200,
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="Estados_Financieros_${nombreMes(mes)}_${anio}.xlsx"`,
+      "Content-Disposition": `attachment; filename="${nombreArchivo}"`,
     },
   });
 }

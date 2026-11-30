@@ -16,7 +16,9 @@ export function ExportButton({ anio, mes, empresa = "firplak" }: Props) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Estados_Financieros_${mes}_${anio}.xlsx`;
+      // El nombre lo define el servidor (incluye empresa, mes y año).
+      const disp = res.headers.get("Content-Disposition") ?? "";
+      a.download = /filename="([^"]+)"/.exec(disp)?.[1] ?? `Estados_Financieros_${empresa}_${mes}_${anio}.xlsx`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
