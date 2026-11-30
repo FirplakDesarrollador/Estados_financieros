@@ -102,8 +102,7 @@ function buildSituacionFinanciera(
   const escribir = (f: FilaSF, r: number, base: number) => {
     if (f.tipo === "espacio") return;
     if (f.tipo === "seccion") {
-      const principal = f.label === "ACTIVO" || f.label === "PASIVO" || f.label === "PATRIMONIO";
-      set(r, base + 1, f.label, undefined, { font: { bold: true, underline: principal } });
+      set(r, base + 1, f.label, undefined, { font: { bold: true } });
       return;
     }
     const negrilla = f.tipo !== "detalle";

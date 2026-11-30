@@ -136,7 +136,6 @@ function escribirBloque(ws: XLSX.WorkSheet, fila0: number, titulo: string, d: Da
     const negrilla = l.tipo !== "detalle" || l.label === l.label.toUpperCase();
     const fondo =
       l.tipo === "total" ? { fill: { patternType: "solid", fgColor: { rgb: "E2E8F0" } } }
-      : l.fondoInv ? { fill: { patternType: "solid", fgColor: { rgb: "FFF2CC" } } }
       : {};
     const borde =
       l.tipo === "subtotal" ? { border: { top: { style: "thin", color: { rgb: GRIS } } } }

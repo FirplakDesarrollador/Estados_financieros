@@ -134,7 +134,7 @@ export function buildHojaResultados(opts: {
   for (const l of LINEAS) {
     if (l.tipo === "espacio") { r++; continue; }
     if (l.tipo === "seccion") {
-      set(r, C.C, l.label, undefined, { font: { bold: true, underline: true } });
+      set(r, C.C, l.label, undefined, { font: { bold: true } });
       r++;
       continue;
     }
