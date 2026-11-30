@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx-js-style";
-import { getEstadoCostoMensual, getDetalleCostoMensual } from "@/lib/data/estado-costo-mensual";
+import { getDetalleCostoMensual } from "@/lib/data/estado-costo-mensual";
 import { DEFAULT_EMPRESA } from "@/lib/companies";
-import { getEstadoCostoAcumulado, getDetalleCostoAcumulado } from "@/lib/data/estado-costo-acumulado";
+import { getDetalleCostoAcumulado } from "@/lib/data/estado-costo-acumulado";
 import { getEstadoResultadosMensual } from "@/lib/data/estado-resultados-mensual";
 import { getEstadoResultadosAcumulado } from "@/lib/data/estado-resultados-acumulado";
 import { getBalanceGeneral, alinearSituacionFinanciera, ultimoDiaMes, type FilaSF } from "@/lib/data/balance-general";
-import { getEmpresa } from "@/lib/companies";
+import { getEmpresa, isConsolidado } from "@/lib/companies";
 import { buildHojaResultados } from "./hoja-resultados";
+import { buildHojaCosto } from "./hoja-costo";
 import { getEstadoCambiosPatrimonio } from "@/lib/data/estado-cambios-patrimonio";
 import { nombreMes, formatMiles, formatPorcentaje } from "@/lib/format";
 import type { Period } from "@/lib/data/estado-costo-mensual";
@@ -49,146 +50,6 @@ function applyStyles(ws: XLSX.WorkSheet, boldRows: number[], grayRows: number[])
     }
   }
   return ws;
-}
-
-// ─── Hoja: Costo Mensual con detalle ────────────────────────────────────────
-
-type CostoMenDetalle = Awaited<ReturnType<typeof getDetalleCostoMensual>>;
-
-function costoMenFilas(comp: CostoMenDetalle): Row[] {
-  return comp.componentes.map((c) => [
-    `    ${c.label}`,
-    formatMiles(c.actual),
-    "",
-    formatMiles(c.mesAnterior),
-    "",
-    formatMiles(c.variacion),
-    pct(c.variacion !== 0 && c.mesAnterior !== 0 ? c.variacion / c.mesAnterior : null),
-  ]);
-}
-
-function buildCostoMensual(
-  data: Awaited<ReturnType<typeof getEstadoCostoMensual>>,
-  detalles: Record<string, CostoMenDetalle>,
-): { rows: Row[]; boldRows: number[]; grayRows: number[] } {
-  const { periodoActual, periodoAnterior } = data;
-  const colA = `${nombreMes(periodoActual.mes)} ${periodoActual.anio}`;
-  const colB = `${nombreMes(periodoAnterior.mes)} ${periodoAnterior.anio}`;
-
-  const rows: Row[] = [];
-  const boldRows: number[] = [];
-  const grayRows: number[] = [];
-
-  const push = (...r: Row[]) => rows.push(...r);
-  const bold = () => boldRows.push(rows.length - 1);
-  const gray = () => grayRows.push(rows.length - 1);
-
-  push(titulo("ESTADO DEL COSTO DE PRODUCCIÓN Y VENTAS MENSUAL"));
-  push(subtitulo(`${colA} vs ${colB}`));
-  push(SEP);
-  push(["Concepto", colA, "% Vtas", colB, "% Vtas Ant.", "Variación", "% Variación"]); bold(); gray();
-  push(SEP);
-
-  // ── Costo MP Utilizada ──
-  const mp = detalles["costo-mp-utilizada"];
-  push([`COSTO MP UTILIZADA`, formatMiles(mp.totalActual), "", formatMiles(mp.totalAnterior), "", formatMiles(mp.totalActual - mp.totalAnterior), varPct(mp.totalActual, mp.totalAnterior)]); bold();
-  push(...costoMenFilas(mp));
-  push(SEP);
-
-  // ── MOD ──
-  const mod = detalles["costo-mod"];
-  push([`COSTO M.O.D.`, formatMiles(mod.totalActual), "", formatMiles(mod.totalAnterior), "", formatMiles(mod.totalActual - mod.totalAnterior), varPct(mod.totalActual, mod.totalAnterior)]); bold();
-  push(...costoMenFilas(mod));
-  push(SEP);
-
-  // ── CIF ──
-  const cif = detalles["cif"];
-  push([`CIF (COSTOS INDIRECTOS DE FABRICACIÓN)`, formatMiles(cif.totalActual), "", formatMiles(cif.totalAnterior), "", formatMiles(cif.totalActual - cif.totalAnterior), varPct(cif.totalActual, cif.totalAnterior)]); bold();
-  push(...costoMenFilas(cif));
-  push(SEP);
-
-  // ── Totales del encadenamiento ──
-  for (const f of data.filas) {
-    push([
-      f.label.toUpperCase(),
-      formatMiles(f.actual),
-      pct(f.porcentaje),
-      formatMiles(f.mesAnterior),
-      pct(f.porcentajeMesAnterior),
-      formatMiles(f.variacion),
-      pct(f.porcentajeVariacion),
-    ]); bold(); if (f.destacado) gray();
-  }
-
-  return { rows, boldRows, grayRows };
-}
-
-// ─── Hoja: Costo Acumulado con detalle ──────────────────────────────────────
-
-type CostoAcumDetalle = Awaited<ReturnType<typeof getDetalleCostoAcumulado>>;
-
-function costoAcumFilas(comp: CostoAcumDetalle): Row[] {
-  return comp.componentes.map((c) => [
-    `    ${c.label}`,
-    formatMiles(c.actual),
-    "",
-    formatMiles(c.anioAnterior),
-    "",
-    formatMiles(c.variacion),
-    pct(c.variacion !== 0 && c.anioAnterior !== 0 ? c.variacion / c.anioAnterior : null),
-  ]);
-}
-
-function buildCostoAcumulado(
-  data: Awaited<ReturnType<typeof getEstadoCostoAcumulado>>,
-  detalles: Record<string, CostoAcumDetalle>,
-): { rows: Row[]; boldRows: number[]; grayRows: number[] } {
-  const { periodoActual, periodoAnterior } = data;
-  const colA = `Acum. ${periodoActual.anio}`;
-  const colB = `Acum. ${periodoAnterior.anio}`;
-
-  const rows: Row[] = [];
-  const boldRows: number[] = [];
-  const grayRows: number[] = [];
-
-  const push = (...r: Row[]) => rows.push(...r);
-  const bold = () => boldRows.push(rows.length - 1);
-  const gray = () => grayRows.push(rows.length - 1);
-
-  push(titulo("ESTADO DEL COSTO DE PRODUCCIÓN Y VENTAS ACUMULADO"));
-  push(subtitulo(`Acumulado a ${periodoActual.mes}/${periodoActual.anio} vs ${periodoAnterior.mes}/${periodoAnterior.anio}`));
-  push(SEP);
-  push(["Concepto", colA, "% Vtas", colB, "% Vtas Ant.", "Variación", "% Variación"]); bold(); gray();
-  push(SEP);
-
-  const mp = detalles["costo-mp-utilizada"];
-  push([`COSTO MP UTILIZADA`, formatMiles(mp.totalActual), "", formatMiles(mp.totalAnterior), "", formatMiles(mp.totalActual - mp.totalAnterior), varPct(mp.totalActual, mp.totalAnterior)]); bold();
-  push(...costoAcumFilas(mp));
-  push(SEP);
-
-  const mod = detalles["costo-mod"];
-  push([`COSTO M.O.D.`, formatMiles(mod.totalActual), "", formatMiles(mod.totalAnterior), "", formatMiles(mod.totalActual - mod.totalAnterior), varPct(mod.totalActual, mod.totalAnterior)]); bold();
-  push(...costoAcumFilas(mod));
-  push(SEP);
-
-  const cif = detalles["cif"];
-  push([`CIF (COSTOS INDIRECTOS DE FABRICACIÓN)`, formatMiles(cif.totalActual), "", formatMiles(cif.totalAnterior), "", formatMiles(cif.totalActual - cif.totalAnterior), varPct(cif.totalActual, cif.totalAnterior)]); bold();
-  push(...costoAcumFilas(cif));
-  push(SEP);
-
-  for (const f of data.filas) {
-    push([
-      f.label.toUpperCase(),
-      formatMiles(f.actual),
-      pct(f.porcentaje),
-      formatMiles(f.anioAnterior),
-      pct(f.porcentajeAnioAnterior),
-      formatMiles(f.variacion),
-      pct(f.porcentajeVariacion),
-    ]); bold(); if (f.destacado) gray();
-  }
-
-  return { rows, boldRows, grayRows };
 }
 
 // ─── Hoja: Estado de Situación Financiera (igual a la app, lado a lado) ─────
@@ -321,8 +182,10 @@ function makeSheet(build: { rows: Row[]; boldRows: number[]; grayRows: number[] 
 
 // ─── Handler GET ────────────────────────────────────────────────────────────
 
-const RUBROS_MENSUAL = ["costo-mp-utilizada", "costo-mod", "cif"] as const;
-const RUBROS_ACUMUL = ["costo-mp-utilizada", "costo-mod", "cif"] as const;
+const RUBROS_COSTO = [
+  "costo-mp-utilizada", "costo-mod", "cif", "costo-prod-periodo", "costo-prod-proceso",
+  "costo-prod-terminado", "costo-prod-disp-venta", "costo-venta-manufacturados",
+] as const;
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -333,9 +196,7 @@ export async function GET(req: NextRequest) {
 
   // Fetch all data in parallel (detail calls are cache hits after main calls resolve)
   const anioAnt: Period = { anio: anio - 1, mes };
-  const [costoMen, costoAcum, resultMen, resultAcum, resultMenAnioAnt, resultAcumAnioAnt, balance, patrimonio] = await Promise.all([
-    getEstadoCostoMensual(cur, empresa),
-    getEstadoCostoAcumulado(cur, empresa),
+  const [resultMen, resultAcum, resultMenAnioAnt, resultAcumAnioAnt, balance, patrimonio] = await Promise.all([
     getEstadoResultadosMensual(cur, empresa),
     getEstadoResultadosAcumulado(cur, empresa),
     // Informe de Junta: mismo mes del año anterior (P3) y acumulado de hace 2 años (P4)
@@ -345,14 +206,24 @@ export async function GET(req: NextRequest) {
     getEstadoCambiosPatrimonio(cur, empresa),
   ]);
 
-  // Fetch detail rubros (cache hits — same SQL already ran above)
+  // Estado del costo (P5). En el consolidado la cadena de producción es la de Firplak
+  // (Viventta no fabrica). Igual que el informe de Junta, el TOTAL COSTO DE VENTA de
+  // la P5 es solo el costo manufacturado: el costo de Viventta se muestra en P3/P4.
+  const consolidado = isConsolidado(empresa);
+  const empresaCadena = consolidado ? DEFAULT_EMPRESA : empresa;
   const [detMenArr, detAcumArr] = await Promise.all([
-    Promise.all(RUBROS_MENSUAL.map((r) => getDetalleCostoMensual(cur, r, empresa))),
-    Promise.all(RUBROS_ACUMUL.map((r) => getDetalleCostoAcumulado(cur, r, empresa))),
+    Promise.all(RUBROS_COSTO.map((r) => getDetalleCostoMensual(cur, r, empresaCadena))),
+    Promise.all(RUBROS_COSTO.map((r) => getDetalleCostoAcumulado(cur, r, empresaCadena))),
   ]);
-
-  const detMen = Object.fromEntries(RUBROS_MENSUAL.map((r, i) => [r, detMenArr[i]]));
-  const detAcum = Object.fromEntries(RUBROS_ACUMUL.map((r, i) => [r, detAcumArr[i]]));
+  const rubrosMen = Object.fromEntries(
+    RUBROS_COSTO.map((r, i) => [r, detMenArr[i].componentes.map((c) => ({ label: c.label, a: c.actual, b: c.mesAnterior }))]),
+  );
+  const rubrosAcum = Object.fromEntries(
+    RUBROS_COSTO.map((r, i) => [r, detAcumArr[i].componentes.map((c) => ({ label: c.label, a: c.actual, b: c.anioAnterior }))]),
+  );
+  const par = <T extends { costoViventta: number; totalVentasNetas: number }>(v: { actual: T; anterior: T }, k: keyof T) =>
+    [v.actual[k] as number, v.anterior[k] as number] as [number, number];
+  const sinViventta: [number, number] = [0, 0];
 
   const wb = XLSX.utils.book_new();
 
@@ -391,8 +262,30 @@ export async function GET(req: NextRequest) {
     }),
     "P4 EdeR acumulado",
   );
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoMensual(costoMen, detMen)), "Costo Mensual");
-  XLSX.utils.book_append_sheet(wb, makeSheet(buildCostoAcumulado(costoAcum, detAcum)), "Costo Acumulado");
+  const pmCosto = detMenArr[0].periodoAnterior;
+  XLSX.utils.book_append_sheet(
+    wb,
+    buildHojaCosto(
+      {
+        titulo: `A ${nombreMes(mes)} ${anio}`,
+        colA: anio,
+        colB: anio - 1,
+        rubros: rubrosAcum,
+        costoViventta: sinViventta,
+        ventas: par(resultAcum.valores, "totalVentasNetas"),
+      },
+      {
+        titulo: "",
+        colA: nombreMes(mes),
+        colB: nombreMes(pmCosto.mes),
+        anioFila: [anio, pmCosto.anio],
+        rubros: rubrosMen,
+        costoViventta: sinViventta,
+        ventas: par(resultMen.valores, "totalVentasNetas"),
+      },
+    ),
+    "P5 Estado del costo",
+  );
   XLSX.utils.book_append_sheet(wb, makeSheet(buildPatrimonio(patrimonio)), "Cambios Patrimonio");
 
   const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
