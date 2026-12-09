@@ -1,18 +1,13 @@
 import type { Period } from "./estado-costo-mensual";
+import { getEstadoResultadosAcumulado } from "./estado-resultados-acumulado";
 import { EMPRESA_SINGLE_IDS, isConsolidado, DEFAULT_EMPRESA, type EmpresaId } from "@/lib/companies";
 import { balanceDelMes, valorBalance } from "./fuente";
 
 // Traducción de las medidas DAX de la tabla "Balance General" del modelo de Power BI
 // (ver /powerbi-measures/Balance General.tmdl). Todas son lecturas directas de
-// Balance[Saldo Final] filtradas por Lvl2/Lvl3/Lvl4/Account.
-//
-// La única medida que no se traduce 1:1 es "36-37 Utilidad o Perdida del Ejercicio",
-// que en el modelo original viene del Estado de Resultados ([Acum Utilidad del
-// Periodo]) — una cadena de ~15 medidas adicionales que no hemos traducido todavía.
-// En su lugar la derivamos como la cifra que balancea el estado: en cualquier
-// balance de prueba real, Utilidad del Ejercicio = Total Activos - Total Pasivos -
-// (Capital Social + Reservas + Utilidades Acumuladas). Es el mismo resultado que
-// obtendría el DAX si el balance efectivamente cuadra.
+// Balance[Saldo Final] filtradas por Lvl2/Lvl3/Lvl4/Account, salvo
+// "36-37 Utilidad o Perdida del Ejercicio", que al igual que en Power BI toma
+// [Acum Utilidad del Periodo] del Estado de Resultados Acumulado.
 
 type RawSpec = { key: string; where: string };
 
@@ -94,7 +89,7 @@ function n(v: unknown): number {
   return v === null || v === undefined ? 0 : Number(v);
 }
 
-function computeFrom(row: Raw, suffix: "cur" | "prev", mes: number) {
+function computeFrom(row: Raw, suffix: "cur" | "prev", mes: number, utilidadEjercicio: number) {
   const g = (key: string) => n(row[`${key}_${suffix}`]);
 
   const efectivo = g("s_1105") + g("s_1110") + g("s_1245") + g("s_1225") + g("s_1295");
@@ -162,8 +157,6 @@ function computeFrom(row: Raw, suffix: "cur" | "prev", mes: number) {
   const capitalSocial = g("s_3105") * -1;
   const reservasObligatorias = g("s_3305") * -1;
   const utilidadesAcumuladas = (g("s_36") + g("s_37") + g("s_39")) * -1;
-  // Utilidad del ejercicio derivada como cifra que balancea el estado (ver nota arriba).
-  const utilidadEjercicio = totalActivos - totalPasivos - capitalSocial - reservasObligatorias - utilidadesAcumuladas;
   const totalPatrimonio = capitalSocial + reservasObligatorias + utilidadEjercicio + utilidadesAcumuladas;
 
   return {
@@ -420,10 +413,13 @@ export async function getBalanceGeneral(cur: Period, empresa: EmpresaId = DEFAUL
     return results.reduce(mergeBalance);
   }
   const prevYear: Period = { anio: cur.anio - 1, mes: cur.mes };
-  const row = await cargarValores(cur, prevYear, empresa);
+  const [row, resultados] = await Promise.all([
+    cargarValores(cur, prevYear, empresa),
+    getEstadoResultadosAcumulado(cur, empresa),
+  ]);
 
-  const actual = computeFrom(row, "cur", cur.mes);
-  const anterior = computeFrom(row, "prev", prevYear.mes);
+  const actual = computeFrom(row, "cur", cur.mes, resultados.valores.actual.utilidadPeriodo);
+  const anterior = computeFrom(row, "prev", prevYear.mes, resultados.valores.anterior.utilidadPeriodo);
 
   const activos: FilaBalance[] = [
     fila("Activos Corrientes", actual.totalActivoCorriente, anterior.totalActivoCorriente),
