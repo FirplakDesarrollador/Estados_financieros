@@ -62,6 +62,9 @@ const specs: RawSpec[] = [
   { key: "s_4255", where: `lvl3 = '4255' and ${BLANK("lvl4")}` },
   { key: "s_4265", where: `lvl3 = '4265' and ${BLANK("lvl4")}` },
   { key: "s_4295", where: `lvl3 = '4295' and ${BLANK("lvl4")}` },
+  // Otros ingresos por servicios (42359505/10): no tienen renglón propio, van con Diversos.
+  { key: "s_42359505", where: "account = '42359505'" },
+  { key: "s_42359510", where: "account = '42359510'" },
 
   // Gastos No Operativos
   { key: "s_53050505", where: "account = '53050505'" },
@@ -169,7 +172,7 @@ function computeFrom(row: Raw, suffix: "cur" | "prev", empresa: EmpresaId) {
   const ingrRecuperaciones = g("s_4250") * -1;
   const ingrIndemnizaciones = g("s_4255") * -1;
   const ingrEjerciciosAnt = g("s_4265") * -1;
-  const ingrDiversos = g("s_4295") * -1;
+  const ingrDiversos = (g("s_4295") + g("s_42359505") + g("s_42359510")) * -1;
   const diverBenefPAEF = ingrEjerciciosAnt + ingrDiversos;
   const ingresosNoOperativos =
     ingrIntereses + ingrDifCambio + ingrCoberturaTC + ingrArrendamientos + ingrComisiones +
