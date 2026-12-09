@@ -1,5 +1,3 @@
-import { cache } from "react";
-
 // Cliente de la Reporting API de Firplak (repositorio firplak-reporting-api). Los datos salen de
 // Planos_Symphony.dbo.Informe_balance e Informe_cuentas_14_74, que actualizan los jobs del SQL Server
 // Agent todos los días a las 5:00. Solo corre en el servidor: el token nunca llega al navegador.
@@ -36,7 +34,50 @@ type Cuentas1474ApiResponse = {
   loadedAt: string | null;
 };
 
+// Como mucho estas consultas a la vez: el informe de Excel pide decenas de meses y, todas juntas,
+// la API empieza a fallar desde Vercel.
+const MAX_SIMULTANEAS = 6;
+let enCurso = 0;
+const enEspera: Array<() => void> = [];
+
+async function conTurno<T>(tarea: () => Promise<T>): Promise<T> {
+  if (enCurso >= MAX_SIMULTANEAS) await new Promise<void>((resolve) => enEspera.push(resolve));
+  enCurso++;
+  try {
+    return await tarea();
+  } finally {
+    enCurso--;
+    enEspera.shift()?.();
+  }
+}
+
+// Caché en memoria por unos minutos. Reemplaza a cache() de React, que solo funciona al renderizar
+// páginas: en la ruta del Excel no evitaba nada y la misma consulta se repetía decenas de veces.
+// Los datos se cargan una vez al día (5:00), así que unos minutos no dejan cifras viejas.
+const TTL_MS = 5 * 60 * 1000;
+const memo = new Map<string, { vence: number; valor: Promise<unknown> }>();
+
+function memorizado<T>(clave: string, cargar: () => Promise<T>): Promise<T> {
+  const ahora = Date.now();
+  const previo = memo.get(clave);
+  if (previo && previo.vence > ahora) return previo.valor as Promise<T>;
+  const valor = cargar();
+  memo.set(clave, { vence: ahora + TTL_MS, valor });
+  // Si falla no se guarda, para que el siguiente intento vuelva a consultar.
+  valor.catch(() => memo.delete(clave));
+  return valor;
+}
+
 async function apiGet<T>(path: string, params: Record<string, string | number>): Promise<T> {
+  try {
+    return await conTurno(() => apiGetUnaVez<T>(path, params));
+  } catch {
+    // Un reintento: los fallos de la API suelen ser momentáneos.
+    return conTurno(() => apiGetUnaVez<T>(path, params));
+  }
+}
+
+async function apiGetUnaVez<T>(path: string, params: Record<string, string | number>): Promise<T> {
   const base = process.env.REPORTING_API_URL?.trim().replace(/\/+$/, "");
   const token = process.env.REPORTING_API_TOKEN?.trim();
   if (!base || !token) {
@@ -60,16 +101,14 @@ async function apiGet<T>(path: string, params: Record<string, string | number>):
 // Empresas que tiene la API (parámetro empresa de los dos endpoints).
 export type EmpresaApi = "firplak" | "viventta";
 
-// Un mes del balance (todos los niveles) y el mismo mes del año anterior. cache() evita repetir la
-// llamada cuando varias partes de la misma página piden el mismo mes.
-export const getBalanceMes = cache(
-  (anio: number, mes: number, empresa: EmpresaApi): Promise<BalanceApiResponse> =>
-    apiGet("/api/v1/balance", { anio, mes, empresa }),
-);
+// Un mes del balance (todos los niveles) y el mismo mes del año anterior.
+export function getBalanceMes(anio: number, mes: number, empresa: EmpresaApi): Promise<BalanceApiResponse> {
+  return memorizado(`balance|${anio}|${mes}|${empresa}`, () => apiGet("/api/v1/balance", { anio, mes, empresa }));
+}
 
 // Débito, crédito y saldo por cuenta de las cuentas 14 y 74 entre dos fechas (yyyy-mm-dd, inclusive).
-export const getCuentas1474PorCuenta = cache(
-  async (desde: string, hasta: string, empresa: EmpresaApi): Promise<CuentaApiTotals[]> => {
+export function getCuentas1474PorCuenta(desde: string, hasta: string, empresa: EmpresaApi): Promise<CuentaApiTotals[]> {
+  return memorizado(`cuentas1474|${desde}|${hasta}|${empresa}`, async () => {
     const res = await apiGet<Cuentas1474ApiResponse>("/api/v1/cuentas-14-74", {
       empresa,
       fechaDesde: desde,
@@ -77,5 +116,5 @@ export const getCuentas1474PorCuenta = cache(
       pageSize: 1,
     });
     return res.summary.byAccount;
-  },
-);
+  });
+}
