@@ -11,7 +11,7 @@ export function ExportButton({ anio, mes, empresa = "firplak" }: Props) {
     setLoading(true);
     try {
       const res = await fetch(`/api/export?anio=${anio}&mes=${mes}&empresa=${empresa}`);
-      if (!res.ok) throw new Error("Error al generar el archivo");
+      if (!res.ok) throw new Error(`Error al generar el archivo (HTTP ${res.status})`);
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -22,7 +22,7 @@ export function ExportButton({ anio, mes, empresa = "firplak" }: Props) {
       a.click();
       URL.revokeObjectURL(url);
     } catch (err) {
-      alert("No se pudo descargar el informe. Intenta de nuevo.");
+      alert(`No se pudo descargar el informe. Intenta de nuevo.\n${err instanceof Error ? err.message : ""}`);
       console.error(err);
     } finally {
       setLoading(false);

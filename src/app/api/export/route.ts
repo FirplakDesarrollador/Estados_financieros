@@ -14,6 +14,9 @@ import { getEstadoCambiosPatrimonio } from "@/lib/data/estado-cambios-patrimonio
 import { nombreMes } from "@/lib/format";
 import type { Period } from "@/lib/data/estado-costo-mensual";
 
+// El informe junta muchas consultas a la Reporting API (~15 s): más tiempo que el límite por defecto.
+export const maxDuration = 60;
+
 // ─── Hoja: Estado de Situación Financiera (igual a la app, lado a lado) ─────
 //
 // Columnas: A código | B cuenta | C año actual | D año anterior | E var $ | F var %
