@@ -1,7 +1,8 @@
 import { getEstadoCambiosPatrimonio } from "@/lib/data/estado-cambios-patrimonio";
 import { getPeriodosDisponibles } from "@/lib/data/estado-costo-mensual";
 import { DEFAULT_EMPRESA } from "@/lib/companies";
-import { EstadoCambiosPatrimonioTable } from "@/components/estado-cambios-patrimonio-table";
+import { EstadoTabla } from "@/components/estado-tabla";
+import { columnasPatrimonio, filasPatrimonio } from "@/lib/informe/patrimonio";
 import { PageShell } from "@/components/page-shell";
 import { nombreMes } from "@/lib/format";
 import { PatrimonioChart } from "@/components/charts/patrimonio-chart";
@@ -37,6 +38,7 @@ export default async function CambiosPatrimonioPage({
       periodos={periodos}
       actual={actual}
       empresa={empresa}
+      ancho
     >
       {saldoInicial && saldoCierre && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm mb-4">
@@ -50,9 +52,7 @@ export default async function CambiosPatrimonioPage({
           />
         </div>
       )}
-      <div className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <EstadoCambiosPatrimonioTable data={data} />
-      </div>
+      <EstadoTabla tituloConcepto="Componente" columnas={columnasPatrimonio} filas={filasPatrimonio(data)} />
     </PageShell>
   );
 }

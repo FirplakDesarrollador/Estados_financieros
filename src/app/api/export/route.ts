@@ -1,14 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx-js-style";
-import { getDetalleCostoMensual } from "@/lib/data/estado-costo-mensual";
 import { DEFAULT_EMPRESA } from "@/lib/companies";
-import { getDetalleCostoAcumulado } from "@/lib/data/estado-costo-acumulado";
 import { getEstadoResultadosMensual } from "@/lib/data/estado-resultados-mensual";
 import { getEstadoResultadosAcumulado } from "@/lib/data/estado-resultados-acumulado";
 import { getBalanceGeneral, alinearSituacionFinanciera, ultimoDiaMes, type FilaSF } from "@/lib/data/balance-general";
 import { getEmpresa, isConsolidado } from "@/lib/companies";
 import { buildHojaResultados } from "./hoja-resultados";
 import { buildHojaCosto } from "./hoja-costo";
+import { cargarCosto } from "@/lib/informe/costo";
 import { buildHojaPatrimonio } from "./hoja-patrimonio";
 import { getEstadoCambiosPatrimonio } from "@/lib/data/estado-cambios-patrimonio";
 import { nombreMes } from "@/lib/format";
@@ -26,7 +25,7 @@ export const maxDuration = 60;
 // Los estilos (.s: negrilla, rellenos, bordes) los escribe xlsx-js-style.
 
 const FMT_MILES = "#,##0;[Red]-#,##0;0";
-const FMT_PCT = "0.00%;[Red]-0.00%";
+const FMT_PCT = "0.00;[Red]-0.00"; // porcentaje en puntos, sin signo %
 
 type Estilo = Record<string, unknown>;
 
@@ -81,7 +80,7 @@ function buildSituacionFinanciera(
     set(r, base + 2, Math.round(f.actual / 1000), FMT_MILES, sNum);
     set(r, base + 3, Math.round(f.anterior / 1000), FMT_MILES, sNum);
     set(r, base + 4, Math.round(f.variacion / 1000), FMT_MILES, sNum);
-    if (f.porcentajeVariacion !== null) set(r, base + 5, f.porcentajeVariacion, FMT_PCT, sNum);
+    if (f.porcentajeVariacion !== null) set(r, base + 5, Math.round(f.porcentajeVariacion * 10000) / 100, FMT_PCT, sNum);
   };
 
   const INICIO = 7;
@@ -102,11 +101,6 @@ function buildSituacionFinanciera(
 
 // ─── Handler GET ────────────────────────────────────────────────────────────
 
-const RUBROS_COSTO = [
-  "costo-mp-utilizada", "costo-mod", "cif", "costo-prod-periodo", "costo-prod-proceso",
-  "costo-prod-terminado", "costo-prod-disp-venta", "costo-venta-manufacturados",
-] as const;
-
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const anio = Number(searchParams.get("anio") ?? new Date().getFullYear());
@@ -126,24 +120,9 @@ export async function GET(req: NextRequest) {
     getEstadoCambiosPatrimonio(cur, empresa),
   ]);
 
-  // Estado del costo (P5). En el consolidado la cadena de producción es la de Firplak
-  // (Viventta no fabrica). Igual que el informe de Junta, el TOTAL COSTO DE VENTA de
-  // la P5 es solo el costo manufacturado: el costo de Viventta se muestra en P3/P4.
+  // Estado del costo: bloque acumulado y bloque mensual (misma carga que las páginas de la app).
   const consolidado = isConsolidado(empresa);
-  const empresaCadena = consolidado ? DEFAULT_EMPRESA : empresa;
-  const [detMenArr, detAcumArr] = await Promise.all([
-    Promise.all(RUBROS_COSTO.map((r) => getDetalleCostoMensual(cur, r, empresaCadena))),
-    Promise.all(RUBROS_COSTO.map((r) => getDetalleCostoAcumulado(cur, r, empresaCadena))),
-  ]);
-  const rubrosMen = Object.fromEntries(
-    RUBROS_COSTO.map((r, i) => [r, detMenArr[i].componentes.map((c) => ({ label: c.label, a: c.actual, b: c.mesAnterior }))]),
-  );
-  const rubrosAcum = Object.fromEntries(
-    RUBROS_COSTO.map((r, i) => [r, detAcumArr[i].componentes.map((c) => ({ label: c.label, a: c.actual, b: c.anioAnterior }))]),
-  );
-  const par = <T extends { costoViventta: number; totalVentasNetas: number }>(v: { actual: T; anterior: T }, k: keyof T) =>
-    [v.actual[k] as number, v.anterior[k] as number] as [number, number];
-  const sinViventta: [number, number] = [0, 0];
+  const [costoAcum, costoMen] = await Promise.all([cargarCosto(cur, empresa, "acumulado"), cargarCosto(cur, empresa, "mensual")]);
 
   const wb = XLSX.utils.book_new();
 
@@ -164,6 +143,7 @@ export async function GET(req: NextRequest) {
       ],
       variacion12: `Variación ${abr(cur)} - ${abr(pm)}`,
       variacion13: `Variación ${abr(cur)} - ${abr(anioAnt)}`,
+      conViventta: empresa !== "firplak",
     }),
     "Estado de Resultados Mensual",
   );
@@ -179,31 +159,13 @@ export async function GET(req: NextRequest) {
       ],
       variacion12: `VARIACIÓN ${anio}-${anio - 1}`,
       variacion13: `VARIACIÓN ${anio}-${anio - 2}`,
+      conViventta: empresa !== "firplak",
     }),
     "Estado de Resultados Acumulado",
   );
-  const pmCosto = detMenArr[0].periodoAnterior;
   XLSX.utils.book_append_sheet(
     wb,
-    buildHojaCosto(
-      {
-        titulo: `A ${nombreMes(mes)} ${anio}`,
-        colA: anio,
-        colB: anio - 1,
-        rubros: rubrosAcum,
-        costoViventta: sinViventta,
-        ventas: par(resultAcum.valores, "totalVentasNetas"),
-      },
-      {
-        titulo: "",
-        colA: nombreMes(mes),
-        colB: nombreMes(pmCosto.mes),
-        anioFila: [anio, pmCosto.anio],
-        rubros: rubrosMen,
-        costoViventta: sinViventta,
-        ventas: par(resultMen.valores, "totalVentasNetas"),
-      },
-    ),
+    buildHojaCosto(costoAcum, costoMen),
     "Estado del Costo",
   );
   XLSX.utils.book_append_sheet(wb, buildHojaPatrimonio(patrimonio), "Cambios en el Patrimonio");
