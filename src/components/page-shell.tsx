@@ -5,6 +5,7 @@ import { MainNav } from "./main-nav";
 import { PeriodoSelector } from "./periodo-selector";
 import { EmpresaSelector } from "./empresa-selector";
 import { ExportButton } from "./export-button";
+import { ActualizarDatosButton } from "./actualizar-datos-button";
 import { signOut } from "@/app/actions";
 
 export function PageShell({
@@ -58,6 +59,7 @@ export function PageShell({
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <EmpresaSelector actual={empresa ?? DEFAULT_EMPRESA} />
+            <ActualizarDatosButton />
             <ExportButton anio={actual.anio} mes={actual.mes} empresa={empresa ?? DEFAULT_EMPRESA} />
             <PeriodoSelector periodos={periodos} actual={actual} />
           </div>

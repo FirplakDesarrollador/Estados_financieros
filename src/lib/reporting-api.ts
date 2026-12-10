@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+
 // Cliente de la Reporting API de Firplak (repositorio firplak-reporting-api). Los datos salen de
 // Planos_Symphony.dbo.Informe_balance e Informe_cuentas_14_74, que actualizan los jobs del SQL Server
 // Agent todos los días a las 5:00. Solo corre en el servidor: el token nunca llega al navegador.
@@ -57,6 +59,24 @@ async function conTurno<T>(tarea: () => Promise<T>): Promise<T> {
 const TTL_MS = 5 * 60 * 1000;
 const memo = new Map<string, { vence: number; valor: Promise<unknown> }>();
 
+// Botón "Actualizar datos": al terminar una actualización, la ruta /api/actualizar vacía esta caché (en su
+// instancia) y guarda en la cookie COOKIE_VERSION_DATOS la hora de fin. La versión va en la clave, así que ese
+// usuario ve los datos nuevos aunque otra instancia del servidor (Vercel) tenga en caché los anteriores.
+export const COOKIE_VERSION_DATOS = "ef_datos";
+
+export function limpiarCache() {
+  memo.clear();
+}
+
+async function versionDatos() {
+  try {
+    return (await cookies()).get(COOKIE_VERSION_DATOS)?.value ?? "";
+  } catch {
+    // Fuera de una petición (sin cookies) se usa la caché sin versión.
+    return "";
+  }
+}
+
 function memorizado<T>(clave: string, cargar: () => Promise<T>): Promise<T> {
   const ahora = Date.now();
   const previo = memo.get(clave);
@@ -102,13 +122,15 @@ async function apiGetUnaVez<T>(path: string, params: Record<string, string | num
 export type EmpresaApi = "firplak" | "viventta";
 
 // Un mes del balance (todos los niveles) y el mismo mes del año anterior.
-export function getBalanceMes(anio: number, mes: number, empresa: EmpresaApi): Promise<BalanceApiResponse> {
-  return memorizado(`balance|${anio}|${mes}|${empresa}`, () => apiGet("/api/v1/balance", { anio, mes, empresa }));
+export async function getBalanceMes(anio: number, mes: number, empresa: EmpresaApi): Promise<BalanceApiResponse> {
+  const version = await versionDatos();
+  return memorizado(`balance|${anio}|${mes}|${empresa}|${version}`, () => apiGet("/api/v1/balance", { anio, mes, empresa }));
 }
 
 // Débito, crédito y saldo por cuenta de las cuentas 14 y 74 entre dos fechas (yyyy-mm-dd, inclusive).
-export function getCuentas1474PorCuenta(desde: string, hasta: string, empresa: EmpresaApi): Promise<CuentaApiTotals[]> {
-  return memorizado(`cuentas1474|${desde}|${hasta}|${empresa}`, async () => {
+export async function getCuentas1474PorCuenta(desde: string, hasta: string, empresa: EmpresaApi): Promise<CuentaApiTotals[]> {
+  const version = await versionDatos();
+  return memorizado(`cuentas1474|${desde}|${hasta}|${empresa}|${version}`, async () => {
     const res = await apiGet<Cuentas1474ApiResponse>("/api/v1/cuentas-14-74", {
       empresa,
       fechaDesde: desde,
@@ -117,4 +139,51 @@ export function getCuentas1474PorCuenta(desde: string, hasta: string, empresa: E
     });
     return res.summary.byAccount;
   });
+}
+
+/* ───────────── Botón "Actualizar datos" ─────────────
+   La API deja una solicitud y el SQL Server Agent la atiende (cada minuto): corre la carga incremental de
+   cuentas 14 y 74 y balance de las dos empresas. Sin caché: el estado cambia mientras se espera. */
+
+export type EstadoActualizacion = "pendiente" | "en_curso" | "ok" | "error";
+
+export type SolicitudActualizacion = {
+  id: number;
+  requestedBy: string | null;
+  requestedAt: string | null;
+  status: EstadoActualizacion;
+  startedAt: string | null;
+  finishedAt: string | null;
+  message: string | null;
+};
+
+function apiConfig() {
+  const base = process.env.REPORTING_API_URL?.trim().replace(/\/+$/, "");
+  const token = process.env.REPORTING_API_TOKEN?.trim();
+  if (!base || !token) throw new Error("Faltan REPORTING_API_URL o REPORTING_API_TOKEN en el entorno");
+  return { base, token };
+}
+
+export async function solicitarActualizacion(usuario: string | null) {
+  const { base, token } = apiConfig();
+  const res = await fetch(`${base}/api/v1/estados-financieros/actualizar`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ usuario }),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`Reporting API ${res.status} al solicitar la actualización`);
+  return (await res.json()) as { request: SolicitudActualizacion; created: boolean };
+}
+
+export async function consultarActualizacion(id?: number) {
+  const { base, token } = apiConfig();
+  const url = new URL(`${base}/api/v1/estados-financieros/actualizacion`);
+  if (id) url.searchParams.set("id", String(id));
+  const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+  if (!res.ok) throw new Error(`Reporting API ${res.status} al consultar la actualización`);
+  return (await res.json()) as {
+    request: SolicitudActualizacion | null;
+    loadedAt: { firplak: string | null; viventta: string | null };
+  };
 }
