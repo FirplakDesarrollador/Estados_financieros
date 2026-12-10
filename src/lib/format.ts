@@ -11,12 +11,14 @@ export function formatMiles(value: number): string {
   return scaled < 0 ? `(${text})` : text;
 }
 
+// Porcentaje como número, sin el signo % (0.1234 → "12,34").
 export function formatPorcentaje(value: number | null): string {
   if (value === null) return "";
-  return `${(value * 100).toLocaleString("es-CO", {
+  const puntos = Math.round(value * 10000) / 100 || 0; // || 0 evita "-0,00"
+  return `${puntos.toLocaleString("es-CO", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })} %`;
+  })}`;
 }
 
 const MESES = [

@@ -62,7 +62,7 @@ const specs: RawSpec[] = [
   { key: "s_4255", where: `lvl3 = '4255' and ${BLANK("lvl4")}` },
   { key: "s_4265", where: `lvl3 = '4265' and ${BLANK("lvl4")}` },
   { key: "s_4295", where: `lvl3 = '4295' and ${BLANK("lvl4")}` },
-  // Otros ingresos por servicios (42359505/10): no tienen renglón propio, van con Diversos.
+  // Servicios de maquila: nacional (42359505) va con Diversos; exterior (42359510) con Exportaciones.
   { key: "s_42359505", where: "account = '42359505'" },
   { key: "s_42359510", where: "account = '42359510'" },
 
@@ -118,7 +118,7 @@ function computeFrom(row: Raw, suffix: "cur" | "prev", empresa: EmpresaId) {
 
   // Ventas Netas
   const ventasNacionales = (g("s_41203205") + g("s_41209505") + g("s_41209510") + g("s_41359505") + g("s_41209520") + g("s_41203240") + g("s_41209535")) * -1;
-  const ventasExportaciones = (g("s_41203215") + g("s_41203245") + g("s_41209515") + g("s_41359515") + g("s_42050510") + g("s_42050520")) * -1;
+  const ventasExportaciones = (g("s_41203215") + g("s_41203245") + g("s_41209515") + g("s_41359515") + g("s_42050510") + g("s_42050520") + g("s_42359510")) * -1;
   const ventasViventtaRaw = (g("s_42356505") + g("s_42356510") + g("s_42356515")) * -1;
   const ventasViventta = esViventta ? ventasViventtaRaw : 0;
   const ventasServicios = ventasViventtaRaw - ventasViventta;
@@ -172,7 +172,7 @@ function computeFrom(row: Raw, suffix: "cur" | "prev", empresa: EmpresaId) {
   const ingrRecuperaciones = g("s_4250") * -1;
   const ingrIndemnizaciones = g("s_4255") * -1;
   const ingrEjerciciosAnt = g("s_4265") * -1;
-  const ingrDiversos = (g("s_4295") + g("s_42359505") + g("s_42359510")) * -1;
+  const ingrDiversos = (g("s_4295") + g("s_42359505")) * -1;
   const diverBenefPAEF = ingrEjerciciosAnt + ingrDiversos;
   const ingresosNoOperativos =
     ingrIntereses + ingrDifCambio + ingrCoberturaTC + ingrArrendamientos + ingrComisiones +
