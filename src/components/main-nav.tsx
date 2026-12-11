@@ -5,6 +5,10 @@ const SECCIONES = [
   { href: "/", label: "Estado del Costo Mensual", ready: true },
   { href: "/costo-acumulado", label: "Estado del Costo Acumulado", ready: true },
   { href: "/cambios-patrimonio", label: "Estado de Cambios en el Patrimonio", ready: true },
+  { href: "/local-vs-ifrs-firplak", label: "Local vs IFRS Firplak", ready: true },
+  { href: "/local-vs-ifrs-viventta", label: "Local vs IFRS Viventta", ready: true },
+  { href: "/validacion-terceros-firplak", label: "Validación cuentas x tercero Firplak", ready: true },
+  { href: "/validacion-terceros-viventta", label: "Validación cuentas x tercero Viventta", ready: true },
 ];
 
 export function MainNav({ current, anio, mes, empresa }: { current: string; anio?: number; mes?: number; empresa?: string }) {

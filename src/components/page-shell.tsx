@@ -17,8 +17,13 @@ export function PageShell({
   empresa,
   backHref,
   ancho = false,
+  selectorEmpresa = true,
+  exportar = true,
   children,
 }: {
+  // Módulos de una sola empresa (p. ej. Local vs IFRS) ocultan el selector de empresa y el Excel de Junta.
+  selectorEmpresa?: boolean;
+  exportar?: boolean;
   // Páginas con tablas anchas (p. ej. Situación Financiera lado a lado) usan casi todo el ancho de pantalla.
   ancho?: boolean;
   current: string;
@@ -58,9 +63,9 @@ export function PageShell({
             {subtitulo && <p className="text-sm text-slate-500">{subtitulo}</p>}
           </div>
           <div className="flex items-center gap-3 shrink-0">
-            <EmpresaSelector actual={empresa ?? DEFAULT_EMPRESA} />
+            {selectorEmpresa && <EmpresaSelector actual={empresa ?? DEFAULT_EMPRESA} />}
             <ActualizarDatosButton />
-            <ExportButton anio={actual.anio} mes={actual.mes} empresa={empresa ?? DEFAULT_EMPRESA} />
+            {exportar && <ExportButton anio={actual.anio} mes={actual.mes} empresa={empresa ?? DEFAULT_EMPRESA} />}
             <PeriodoSelector periodos={periodos} actual={actual} />
           </div>
         </div>

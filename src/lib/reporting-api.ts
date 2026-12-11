@@ -187,3 +187,84 @@ export async function consultarActualizacion(id?: number) {
     loadedAt: { firplak: string | null; viventta: string | null };
   };
 }
+
+/* ───────────── Balance Local e IFRS (comparativo) ─────────────
+   Saldos por cuenta auxiliar entre dos fechas según el área de valoración de SAP. Ver
+   docs/balances-local-ifrs-terceros.md. */
+
+export type AreaValoracion = "local" | "ifrs";
+
+export type BalanceAreaRow = {
+  account: string;
+  name: string;
+  openingBalance: number;
+  debit: number;
+  credit: number;
+  periodMovement: number;
+  closingBalance: number;
+};
+
+export type BalanceAreaResponse = {
+  company: string;
+  area: AreaValoracion;
+  period: { from: string; to: string };
+  rows: BalanceAreaRow[];
+  loadedAt: string | null;
+};
+
+export async function getBalanceArea(
+  area: AreaValoracion,
+  desde: string,
+  hasta: string,
+  empresa: EmpresaApi,
+): Promise<BalanceAreaResponse> {
+  const version = await versionDatos();
+  return memorizado(`area|${area}|${desde}|${hasta}|${empresa}|${version}`, () =>
+    apiGet<BalanceAreaResponse>("/api/v1/balance-area", { area, fechaDesde: desde, fechaHasta: hasta, empresa }),
+  );
+}
+
+/* ───────────── Balance por tercero (proveedores) ─────────────
+   Saldos por cuenta auxiliar y tercero entre dos fechas, paginado de a 1000 filas. Ver
+   docs/balances-local-ifrs-terceros.md. */
+
+type TotalesPeriodo = { openingBalance: number; debit: number; credit: number; periodMovement: number; closingBalance: number };
+
+export type BalanceTerceroRow = TotalesPeriodo & {
+  account: string;
+  accountName: string;
+  code: string;
+  nit: string | null;
+  name: string;
+  group: string | null;
+};
+
+export type BalanceTercerosResponse = {
+  company: string;
+  period: { from: string; to: string };
+  rows: BalanceTerceroRow[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number };
+  summary: TotalesPeriodo & { rows: number; byAccount: Array<TotalesPeriodo & { account: string; name: string; rows: number }> };
+  filterOptions: { groups: string[] };
+  loadedAt: string | null;
+};
+
+export const TERCEROS_POR_PAGINA = 1000;
+
+export async function getBalanceTercerosPagina(
+  desde: string,
+  hasta: string,
+  empresa: EmpresaApi,
+  pagina: number,
+): Promise<BalanceTercerosResponse> {
+  const version = await versionDatos();
+  return memorizado(`terceros|${desde}|${hasta}|${empresa}|${pagina}|${version}`, () =>
+    apiGet<BalanceTercerosResponse>("/api/v1/balance-terceros", {
+      fechaDesde: desde,
+      fechaHasta: hasta,
+      empresa,
+      page: pagina,
+      pageSize: TERCEROS_POR_PAGINA,
+    }),
+  );
+}
