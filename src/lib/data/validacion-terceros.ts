@@ -1,11 +1,15 @@
 import { getBalanceTercerosPagina, TERCEROS_POR_PAGINA, type BalanceTerceroRow, type EmpresaApi } from "@/lib/reporting-api";
 import type { Period } from "./fuente";
 import { finDeMes } from "./comparativo-ifrs";
-import { contraNaturaleza, naturalezaDe, type Naturaleza } from "./naturaleza";
+import { contraNaturaleza, esCuentaDeResultado, naturalezaDe, saldoARevisar, type Naturaleza } from "./naturaleza";
 
-// Validación de cuentas por tercero: saldo de cada cuenta auxiliar por tercero (proveedores y empleados),
-// acumulado al cierre del mes, y alerta cuando va contra la naturaleza de la cuenta. Las reglas de
-// naturaleza son las mismas del comparativo Local vs IFRS (src/lib/data/naturaleza.ts).
+// Validación de cuentas por tercero: saldo de cada cuenta auxiliar por tercero (proveedores y empleados)
+// y alerta cuando va contra la naturaleza de la cuenta. Las reglas de naturaleza son las mismas del
+// comparativo Local vs IFRS (src/lib/data/naturaleza.ts).
+//
+// Balance (1, 2, 3): saldo al cierre del mes. Resultados (4 a 7): movimiento del año, con saldo inicial 0.
+// El saldo inicial por tercero de esas cuentas no se suma ni se alerta: el cierre anual de SAP no queda
+// por tercero, así que en Firplak unas 17.000 filas lo traen y taparían las demás alertas.
 
 // El disponible (11) no se evalúa: en este reporte solo vienen las líneas de caja y bancos que tienen
 // tercero (los pagos), así que su saldo por tercero no representa nada.
@@ -59,7 +63,9 @@ export async function getValidacionTerceros(periodo: Period, empresa: EmpresaApi
     const nat = naturalezaDe(f.account, f.accountName);
     if (!nat) continue;
     filasEvaluadas++;
-    if (!contraNaturaleza(f.closingBalance, nat)) continue;
+    const resultado = esCuentaDeResultado(f.account);
+    const saldo = saldoARevisar(f.account, f);
+    if (!contraNaturaleza(saldo, nat)) continue;
     let c = cuentas.get(f.account);
     if (!c) {
       const total = porCuenta.get(f.account);
@@ -67,7 +73,7 @@ export async function getValidacionTerceros(periodo: Period, empresa: EmpresaApi
         cuenta: f.account,
         nombre: f.accountName,
         naturaleza: nat,
-        saldoCuenta: total?.closingBalance ?? 0,
+        saldoCuenta: total ? saldoARevisar(f.account, total) : 0,
         tercerosCuenta: total?.rows ?? 0,
         terceros: [],
       };
@@ -78,10 +84,10 @@ export async function getValidacionTerceros(periodo: Period, empresa: EmpresaApi
       nit: f.nit,
       name: f.name,
       group: f.group,
-      openingBalance: f.openingBalance,
+      openingBalance: resultado ? 0 : f.openingBalance,
       debit: f.debit,
       credit: f.credit,
-      closingBalance: f.closingBalance,
+      closingBalance: saldo,
     });
   }
 

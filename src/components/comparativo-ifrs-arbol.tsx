@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { Alerta, NodoComparativo } from "@/lib/data/comparativo-ifrs";
 
 // Árbol del comparativo Local vs IFRS: clase → grupo → cuenta → subcuenta → auxiliar, en pesos.
+// Balance (1, 2, 3): saldo al cierre. Resultados (4 a 7): movimiento del año.
 
 function pesos(v: number) {
   const r = Math.round(v);
@@ -14,6 +15,8 @@ const TEXTO_ALERTA: Record<Alerta, string> = {
   local: "Local contra naturaleza",
   ifrs: "IFRS contra naturaleza",
   signo: "Signo distinto Local / IFRS",
+  inicialLocal: "Local con saldo inicial",
+  inicialIfrs: "IFRS con saldo inicial",
 };
 
 const ESTILO_NIVEL: Record<NodoComparativo["nivel"], string> = {
@@ -24,7 +27,13 @@ const ESTILO_NIVEL: Record<NodoComparativo["nivel"], string> = {
   5: "text-slate-600",
 };
 
-export function ComparativoIfrsArbol({ nodos, total }: { nodos: NodoComparativo[]; total: { local: number; ifrs: number } }) {
+export function ComparativoIfrsArbol({
+  nodos,
+  inicialResultados,
+}: {
+  nodos: NodoComparativo[];
+  inicialResultados: { local: number; ifrs: number };
+}) {
   const [abiertos, setAbiertos] = useState<Set<string>>(() => new Set(nodos.filter((n) => n.nivel === 1).map((n) => n.codigo)));
   const [soloDiferencias, setSoloDiferencias] = useState(false);
   const [soloAlertas, setSoloAlertas] = useState(false);
@@ -72,7 +81,11 @@ export function ComparativoIfrsArbol({ nodos, total }: { nodos: NodoComparativo[
         <Tarjeta titulo="Auxiliares con saldo" valor={auxiliares.length.toLocaleString("es-CO")} />
         <Tarjeta titulo="Con diferencia Local / IFRS" valor={conDiferencia.toLocaleString("es-CO")} />
         <Tarjeta titulo="Con alerta de naturaleza" valor={conAlerta.toLocaleString("es-CO")} alerta={conAlerta > 0} />
-        <Tarjeta titulo="Suma de saldos Local / IFRS" valor={`${pesos(total.local)} / ${pesos(total.ifrs)}`} />
+        <Tarjeta
+          titulo="Saldo inicial en resultados Local / IFRS"
+          valor={`${pesos(inicialResultados.local)} / ${pesos(inicialResultados.ifrs)}`}
+          alerta={Math.abs(inicialResultados.local) >= 1000 || Math.abs(inicialResultados.ifrs) >= 1000}
+        />
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -109,7 +122,9 @@ export function ComparativoIfrsArbol({ nodos, total }: { nodos: NodoComparativo[
               </button>
             </>
           )}
-          <span className="ml-auto text-[11px] text-slate-400">Cifras en pesos · Diferencia = IFRS − Local</span>
+          <span className="ml-auto text-[11px] text-slate-400">
+            Cifras en pesos · Clases 1-3: saldo al cierre · Clases 4-7: movimiento del año · Diferencia = IFRS − Local
+          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -159,7 +174,17 @@ export function ComparativoIfrsArbol({ nodos, total }: { nodos: NodoComparativo[
                     </td>
                     <td className="py-1 text-[11px]">
                       {n.alertas.map((a) => (
-                        <span key={a} className="mr-1 inline-block rounded bg-red-50 px-1 text-red-700">
+                        <span
+                          key={a}
+                          className="mr-1 inline-block rounded bg-red-50 px-1 text-red-700"
+                          title={
+                            a === "inicialLocal"
+                              ? `Saldo al 1 de enero: ${pesos(n.inicialLocal)}`
+                              : a === "inicialIfrs"
+                                ? `Saldo al 1 de enero: ${pesos(n.inicialIfrs)}`
+                                : undefined
+                          }
+                        >
                           {TEXTO_ALERTA[a]}
                         </span>
                       ))}

@@ -31,7 +31,7 @@ export async function ValidacionTercerosPagina({
     <PageShell
       current={current}
       titulo={`Validación cuentas x tercero — ${getEmpresa(empresa).nombreCorto}`}
-      subtitulo={`Terceros con saldo contrario a la naturaleza de la cuenta, al cierre de ${nombreMes(actual.mes)} ${actual.anio}`}
+      subtitulo={`Terceros con saldo contrario a la naturaleza de la cuenta, del 1 de enero al cierre de ${nombreMes(actual.mes)} ${actual.anio}`}
       periodos={periodos}
       actual={actual}
       empresa={empresa}
@@ -53,7 +53,8 @@ export async function ValidacionTercerosPagina({
       </Suspense>
       <p className="mt-3 text-[11px] text-slate-400">
         Fuente: balance de terceros de SAP (proveedores y empleados; suma todas las áreas de valoración). No se evalúa el
-        disponible (11). Naturaleza: la misma regla del comparativo Local vs IFRS — clases 1, 5, 6, 7 y 8 débito; 2, 3, 4
+        disponible (11). Cuentas de balance (1, 2, 3): saldo al cierre. Cuentas de resultado (4 a 7): movimiento del año, sin
+        saldo inicial (el cierre anual de SAP no queda por tercero). Naturaleza: la misma regla del comparativo Local vs IFRS — clases 1, 5, 6, 7 y 8 débito; 2, 3, 4
         y 9 crédito; correctoras del activo crédito; devoluciones en ventas débito; sin evaluar 36, 37, 59, 3910,
         traslados y el IVA 2408 distinto del generado. Saldos menores a $1.000 no generan alerta.
       </p>

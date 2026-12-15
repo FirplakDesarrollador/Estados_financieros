@@ -1,16 +1,24 @@
 import { getBalanceArea, getBalanceMes, type EmpresaApi } from "@/lib/reporting-api";
 import type { Period } from "./fuente";
-import { contraNaturaleza, naturalezaDe, UMBRAL_ALERTA, type Naturaleza } from "./naturaleza";
+import {
+  contraNaturaleza,
+  naturalezaDe,
+  saldoARevisar,
+  tieneSaldoInicialIndebido,
+  UMBRAL_ALERTA,
+  type Naturaleza,
+} from "./naturaleza";
 
 export type { Naturaleza };
 
-// Comparativo Local vs IFRS: saldos finales por cuenta según el área de valoración de SAP, acumulados
-// del 1 de enero al último día del mes elegido, en árbol clase → grupo → cuenta → subcuenta → auxiliar.
-
+// Comparativo Local vs IFRS por cuenta según el área de valoración de SAP, del 1 de enero al último día
+// del mes elegido, en árbol clase → grupo → cuenta → subcuenta → auxiliar. Cuentas de balance: saldo al
+// cierre. Cuentas de resultado: movimiento del año (ver saldoARevisar en naturaleza.ts).
 
 // Por qué se marca un auxiliar. "local"/"ifrs": el saldo de ese libro va contra la naturaleza de la
-// cuenta. "signo": local e IFRS tienen saldo con signos opuestos.
-export type Alerta = "local" | "ifrs" | "signo";
+// cuenta. "signo": local e IFRS tienen saldo con signos opuestos. "inicialLocal"/"inicialIfrs": cuenta de
+// resultado que arrancó el año con saldo en ese libro.
+export type Alerta = "local" | "ifrs" | "signo" | "inicialLocal" | "inicialIfrs";
 
 export type NodoComparativo = {
   codigo: string;
@@ -19,6 +27,9 @@ export type NodoComparativo = {
   padre: string | null;
   local: number;
   ifrs: number;
+  // Saldo al 1 de enero; en cuentas de resultado debería ser 0.
+  inicialLocal: number;
+  inicialIfrs: number;
   naturaleza: Naturaleza | null; // solo auxiliares; null = sin naturaleza fija (resultados, cierre)
   alertas: Alerta[]; // solo auxiliares
   auxiliaresConAlerta: number; // en grupos: cuántos auxiliares de abajo tienen alerta
@@ -30,7 +41,8 @@ export type ComparativoIfrs = {
   desde: string;
   hasta: string;
   nodos: NodoComparativo[]; // en orden de árbol (cada padre antes de sus hijos)
-  total: { local: number; ifrs: number };
+  // Saldo inicial que traen las cuentas de resultado (4 a 7): lo que quedó sin cerrar del año anterior.
+  inicialResultados: { local: number; ifrs: number };
   cargadoEn: string | null;
 };
 
@@ -46,8 +58,17 @@ const NOMBRE_CLASE: Record<string, string> = {
   "9": "CUENTAS DE ORDEN ACREEDORAS",
 };
 
-export function alertasDe(local: number, ifrs: number, nat: Naturaleza | null): Alerta[] {
+export function alertasDe(
+  cuenta: string,
+  local: number,
+  ifrs: number,
+  inicialLocal: number,
+  inicialIfrs: number,
+  nat: Naturaleza | null,
+): Alerta[] {
   const out: Alerta[] = [];
+  if (tieneSaldoInicialIndebido(cuenta, inicialLocal)) out.push("inicialLocal");
+  if (tieneSaldoInicialIndebido(cuenta, inicialIfrs)) out.push("inicialIfrs");
   if (contraNaturaleza(local, nat)) out.push("local");
   if (contraNaturaleza(ifrs, nat)) out.push("ifrs");
   if (Math.abs(local) >= UMBRAL_ALERTA && Math.abs(ifrs) >= UMBRAL_ALERTA && Math.sign(local) !== Math.sign(ifrs)) out.push("signo");
@@ -81,20 +102,25 @@ export async function getComparativoIfrs(periodo: Period, empresa: EmpresaApi): 
   }
 
   // Auxiliares: unión de las cuentas de los dos libros.
-  const aux = new Map<string, { nombre: string; local: number; ifrs: number }>();
-  for (const r of local.rows) aux.set(r.account, { nombre: r.name, local: r.closingBalance, ifrs: 0 });
+  type Aux = { nombre: string; local: number; ifrs: number; inicialLocal: number; inicialIfrs: number };
+  const aux = new Map<string, Aux>();
+  for (const r of local.rows) {
+    aux.set(r.account, { nombre: r.name, local: saldoARevisar(r.account, r), ifrs: 0, inicialLocal: r.openingBalance, inicialIfrs: 0 });
+  }
   for (const r of ifrs.rows) {
-    const a = aux.get(r.account) ?? { nombre: r.name, local: 0, ifrs: 0 };
-    a.ifrs = r.closingBalance;
+    const a = aux.get(r.account) ?? { nombre: r.name, local: 0, ifrs: 0, inicialLocal: 0, inicialIfrs: 0 };
+    a.ifrs = saldoARevisar(r.account, r);
+    a.inicialIfrs = r.openingBalance;
     aux.set(r.account, a);
   }
 
   const nodos = new Map<string, NodoComparativo>();
   for (const [cuenta, a] of aux) {
-    if (Math.abs(a.local) < 0.5 && Math.abs(a.ifrs) < 0.5) continue; // movió en el año pero cerró en cero en ambos
-    const niveles = cadena(cuenta);
     const nat = naturalezaDe(cuenta, a.nombre);
-    const alertas = alertasDe(a.local, a.ifrs, nat);
+    const alertas = alertasDe(cuenta, a.local, a.ifrs, a.inicialLocal, a.inicialIfrs, nat);
+    // Movió en el año pero quedó en cero en los dos libros, sin nada que alertar.
+    if (Math.abs(a.local) < 0.5 && Math.abs(a.ifrs) < 0.5 && alertas.length === 0) continue;
+    const niveles = cadena(cuenta);
     const conDif = Math.abs(a.local - a.ifrs) >= 1;
     niveles.forEach((codigo, i) => {
       const esAux = i === niveles.length - 1;
@@ -107,6 +133,8 @@ export async function getComparativoIfrs(periodo: Period, empresa: EmpresaApi): 
           padre: i === 0 ? null : niveles[i - 1],
           local: 0,
           ifrs: 0,
+          inicialLocal: 0,
+          inicialIfrs: 0,
           naturaleza: esAux ? nat : null,
           alertas: esAux ? alertas : [],
           auxiliaresConAlerta: 0,
@@ -117,6 +145,8 @@ export async function getComparativoIfrs(periodo: Period, empresa: EmpresaApi): 
       }
       n.local += a.local;
       n.ifrs += a.ifrs;
+      n.inicialLocal += a.inicialLocal;
+      n.inicialIfrs += a.inicialIfrs;
       if (alertas.length) n.auxiliaresConAlerta++;
       if (conDif) n.auxiliaresConDiferencia++;
     });
@@ -124,7 +154,9 @@ export async function getComparativoIfrs(periodo: Period, empresa: EmpresaApi): 
 
   // Orden de árbol: por código, cada padre es prefijo de sus hijos.
   const ordenados = [...nodos.values()].sort((x, y) => (x.codigo < y.codigo ? -1 : x.codigo > y.codigo ? 1 : 0));
-  const total = ordenados.filter((n) => n.nivel === 1).reduce((t, n) => ({ local: t.local + n.local, ifrs: t.ifrs + n.ifrs }), { local: 0, ifrs: 0 });
+  const inicialResultados = ordenados
+    .filter((n) => n.nivel === 1 && "4567".includes(n.codigo))
+    .reduce((t, n) => ({ local: t.local + n.inicialLocal, ifrs: t.ifrs + n.inicialIfrs }), { local: 0, ifrs: 0 });
 
-  return { desde, hasta, nodos: ordenados, total, cargadoEn: local.loadedAt ?? ifrs.loadedAt };
+  return { desde, hasta, nodos: ordenados, inicialResultados, cargadoEn: local.loadedAt ?? ifrs.loadedAt };
 }

@@ -34,7 +34,7 @@ export async function ComparativoIfrsPagina({
     <PageShell
       current={current}
       titulo={`Comparativo Local vs IFRS — ${getEmpresa(empresa).nombreCorto}`}
-      subtitulo={`Saldos acumulados del 1 de enero al ${nombreMes(actual.mes)} ${actual.anio}${cargado ? ` · Datos cargados ${cargado}` : ""}`}
+      subtitulo={`Del 1 de enero al ${nombreMes(actual.mes)} ${actual.anio}${cargado ? ` · Datos cargados ${cargado}` : ""}`}
       periodos={periodos}
       actual={actual}
       empresa={empresa}
@@ -42,9 +42,11 @@ export async function ComparativoIfrsPagina({
       exportar={false}
       ancho
     >
-      <ComparativoIfrsArbol nodos={data.nodos} total={data.total} />
+      <ComparativoIfrsArbol nodos={data.nodos} inicialResultados={data.inicialResultados} />
       <p className="mt-3 text-[11px] text-slate-400">
-        Naturaleza: clases 1, 5, 6, 7 y 8 débito; 2, 3, 4 y 9 crédito. Correctoras del activo (depreciación,
+        Se revisa el saldo al cierre en las cuentas de balance (1, 2, 3) y el movimiento del año en las de
+        resultado (4 a 7), que no deben tener saldo inicial: si lo traen, se marca como alerta. Naturaleza: clases
+        1, 5, 6, 7 y 8 débito; 2, 3, 4 y 9 crédito. Correctoras del activo (depreciación,
         deterioro, provisiones, amortización) crédito; devoluciones en ventas débito; cuentas de orden por contra al
         revés. Sin evaluar: 36, 37, 59, 3910, traslados y el IVA 2408 distinto del generado. Saldos menores a $1.000
         no generan alerta.

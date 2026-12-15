@@ -37,3 +37,19 @@ export function contraNaturaleza(saldo: number, nat: Naturaleza | null) {
   return nat === "D" ? saldo < 0 : saldo > 0;
 }
 
+
+/* Qué saldo se revisa. Balance (clases 1, 2, 3 y las de orden 8, 9): el saldo al cierre. Resultados
+   (4, 5, 6, 7): solo el movimiento del año, porque estas cuentas se cierran cada 31 de diciembre y no
+   deben arrancar el año con saldo; si lo traen, es una alerta aparte (ver tieneSaldoInicialIndebido). */
+export function esCuentaDeResultado(cuenta: string) {
+  return "4567".includes(cuenta[0]);
+}
+
+export function saldoARevisar(cuenta: string, t: { closingBalance: number; periodMovement: number }) {
+  return esCuentaDeResultado(cuenta) ? t.periodMovement : t.closingBalance;
+}
+
+// Cuenta de resultado con saldo inicial al 1 de enero: el cierre del año anterior quedó incompleto.
+export function tieneSaldoInicialIndebido(cuenta: string, saldoInicial: number) {
+  return esCuentaDeResultado(cuenta) && Math.abs(saldoInicial) >= UMBRAL_ALERTA;
+}
