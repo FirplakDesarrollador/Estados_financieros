@@ -1,5 +1,6 @@
 import { getBalanceArea, getBalanceMes, type EmpresaApi } from "@/lib/reporting-api";
 import type { Period } from "./fuente";
+import { nombreMes } from "@/lib/format";
 import {
   contraNaturaleza,
   naturalezaDe,
@@ -83,6 +84,12 @@ function cadena(cuenta: string): string[] {
 export function finDeMes({ anio, mes }: Period) {
   const dia = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
   return `${anio}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+}
+
+// Rango de fechas que se consulta, para mostrarlo: "1 de enero al 30 de noviembre de 2026".
+export function textoCorte(periodo: Period) {
+  const dia = Number(finDeMes(periodo).slice(8));
+  return `1 de enero al ${dia} de ${nombreMes(periodo.mes).toLowerCase()} de ${periodo.anio}`;
 }
 
 export async function getComparativoIfrs(periodo: Period, empresa: EmpresaApi): Promise<ComparativoIfrs> {

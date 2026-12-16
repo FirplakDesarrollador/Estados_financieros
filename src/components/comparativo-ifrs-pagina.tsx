@@ -1,10 +1,9 @@
-import { getComparativoIfrs } from "@/lib/data/comparativo-ifrs";
+import { getComparativoIfrs, textoCorte } from "@/lib/data/comparativo-ifrs";
 import { getPeriodosDisponibles } from "@/lib/data/estado-costo-mensual";
 import { getEmpresa, type SingleEmpresaId } from "@/lib/companies";
 import type { EmpresaApi } from "@/lib/reporting-api";
 import { PageShell } from "./page-shell";
 import { ComparativoIfrsArbol } from "./comparativo-ifrs-arbol";
-import { nombreMes } from "@/lib/format";
 
 // Módulo Comparativo Local vs IFRS de una empresa (cada empresa tiene su propia página).
 export async function ComparativoIfrsPagina({
@@ -34,7 +33,7 @@ export async function ComparativoIfrsPagina({
     <PageShell
       current={current}
       titulo={`Comparativo Local vs IFRS — ${getEmpresa(empresa).nombreCorto}`}
-      subtitulo={`Del 1 de enero al ${nombreMes(actual.mes)} ${actual.anio}${cargado ? ` · Datos cargados ${cargado}` : ""}`}
+      subtitulo={`Movimientos del ${textoCorte(actual)} (no incluye fechas posteriores)${cargado ? ` · Última carga desde SAP: ${cargado}` : ""}`}
       periodos={periodos}
       actual={actual}
       empresa={empresa}

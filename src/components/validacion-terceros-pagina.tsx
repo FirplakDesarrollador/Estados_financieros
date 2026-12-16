@@ -1,12 +1,12 @@
 import { Suspense } from "react";
 import { getValidacionTerceros } from "@/lib/data/validacion-terceros";
+import { textoCorte } from "@/lib/data/comparativo-ifrs";
 import { getPeriodosDisponibles } from "@/lib/data/estado-costo-mensual";
 import { getEmpresa, type SingleEmpresaId } from "@/lib/companies";
 import type { Period } from "@/lib/data/fuente";
 import type { EmpresaApi } from "@/lib/reporting-api";
 import { PageShell } from "./page-shell";
 import { ValidacionTercerosTabla } from "./validacion-terceros-tabla";
-import { nombreMes } from "@/lib/format";
 
 // Módulo Validación cuentas x tercero de una empresa (cada empresa tiene su propia página).
 export async function ValidacionTercerosPagina({
@@ -31,7 +31,7 @@ export async function ValidacionTercerosPagina({
     <PageShell
       current={current}
       titulo={`Validación cuentas x tercero — ${getEmpresa(empresa).nombreCorto}`}
-      subtitulo={`Terceros con saldo contrario a la naturaleza de la cuenta, del 1 de enero al cierre de ${nombreMes(actual.mes)} ${actual.anio}`}
+      subtitulo={`Terceros con saldo contrario a la naturaleza de la cuenta · Movimientos del ${textoCorte(actual)} (no incluye fechas posteriores)`}
       periodos={periodos}
       actual={actual}
       empresa={empresa}
@@ -69,7 +69,7 @@ async function Contenido({ periodo, empresaApi }: { periodo: Period; empresaApi:
     : null;
   return (
     <>
-      {cargado && <p className="mb-3 text-xs text-slate-500">Datos cargados {cargado}</p>}
+      {cargado && <p className="mb-3 text-xs text-slate-500">Última carga desde SAP: {cargado}</p>}
       <ValidacionTercerosTabla cuentas={data.cuentas} gruposTercero={data.gruposTercero} filasEvaluadas={data.filasEvaluadas} />
     </>
   );
