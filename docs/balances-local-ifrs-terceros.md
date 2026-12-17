@@ -1,6 +1,6 @@
 # Balance Local, IFRS y de terceros — contexto para crear las páginas
 
-Estado al 2026-12-10. Los datos y los endpoints ya están en producción y validados. **Faltan las páginas de la app**; este documento tiene lo necesario para construirlas.
+Estado al 2026-12-17. Los datos y los endpoints están en producción y validados. Las páginas ya existen: los módulos Local vs IFRS y Validación cuentas x tercero (Mateo, 2026-12-11 a 2026-12-16). Este documento explica de dónde salen los datos y cómo se calculan. El 2026-12-17 cambió la regla de los asientos sin área de valoración (ver Reglas de negocio).
 
 ## Qué hay ya en `main` (trabajo de la rama `Milton`)
 
@@ -23,8 +23,9 @@ Solo vienen filas con saldo inicial, débito o crédito distinto de cero, como e
 
 **Reglas de negocio** (las aplica el SP; la app no tiene que repetirlas):
 
-- **Local:** asientos con `U_HBT_AreVal` = `Local` o `Comun`, o sin área y `U_OK1_IFRS` = `L` o `C`.
-- **IFRS:** `U_HBT_AreVal` = `IFRS` o `Comun`, o sin área y `U_OK1_IFRS` = `I` o `C`.
+- **Local:** asientos con `U_HBT_AreVal` = `Local` o `Comun`, o sin área y `U_OK1_IFRS` distinto de `I`.
+- **IFRS:** `U_HBT_AreVal` = `IFRS` o `Comun`, o sin área y `U_OK1_IFRS` distinto de `L`.
+- Es decir, sin área: `L` es Local, `I` es IFRS, y `C`, vacío, NULL u otro valor cuenta como **Común** (en los dos libros, como el balance de SAP). Lo mismo si la base no tiene la columna `U_OK1_IFRS` (Viventta). Cambio del 2026-12-17: antes los asientos sin área y sin `L`/`I`/`C` no entraban en ningún libro. En Firplak eran 5.550 asientos de 2012 a 2024, así que cambió el **saldo inicial** de 259 cuentas, pero no los movimientos de 2026. Ahora el saldo inicial de las cuentas de resultado (clases 4 a 7) arranca en 0, salvo un residuo de ±3.600.250,12 entre las clases 4 y 5 en Local (pendiente de revisar).
 - **Terceros:** suma **todas** las áreas de valoración (es intencional, así es el query original). Solo proveedores (`CardType = 'S'`). El tercero es `U_HBT_Tercero` o, si está vacío, `ShortName` (solo líneas con tercero o con `ShortName` distinto de la cuenta).
 - La fecha es la del asiento (`OJDT.RefDate`).
 
@@ -108,22 +109,27 @@ Las dos rutas responden 400 con `{ error }` si falta un parámetro obligatorio o
 
 ## Cifras para validar las páginas
 
-Firplak, `fechaDesde=2026-01-01`, `fechaHasta=2026-11-30` (coinciden con los queries originales sobre SAP: 0 diferencias):
+Firplak, `fechaDesde=2026-01-01`, `fechaHasta=2026-11-30`, con la carga del 2026-12-17 (después de la regla Común). Las cifras crecen un poco con cada carga si Contabilidad registra asientos con fecha dentro del rango:
 
-| Reporte | Filas | Débito | Crédito | Saldo inicial |
+| Reporte | Filas | Débito | Crédito | Saldo inicial total |
 |---|---|---|---|---|
-| Local | 773 cuentas | 671.768.280.374,60 | 671.768.280.374,60 | 0 |
-| IFRS | 777 cuentas | 671.837.688.169,42 | 671.837.688.169,42 | 0 |
-| Terceros | 33.535 filas, 850 cuentas | 350.751.056.042,72 | 377.058.502.380,65 | −273.589.936.870,41 |
+| Local | 719 cuentas | 672.138.133.025,44 | 672.138.133.025,44 | 0 |
+| IFRS | 721 cuentas | 672.207.540.820,26 | 672.207.540.820,26 | 0 |
+| Terceros | 33.535 filas, 850 cuentas | 350.934.241.679,87 | 377.424.873.654,95 | −273.589.936.870,41 |
 
-Viventta, mismo rango: Local e IFRS con 87 cuentas, D = C = 1.674.061.077,76; terceros con 1 fila.
+Saldo inicial al 2026-01-01 por clase: 1 Activo 24.077.193.138,18 en Local y 24.537.365.703,61 en IFRS; 2 Pasivo −19.408.786.965,57 en Local y −19.297.326.793,42 en IFRS; 3 Patrimonio −4.668.406.172,61 en Local y −5.240.038.910,19 en IFRS; clases 4 a 7 en 0 (Local: ±3.600.250,12 en las clases 4 y 5).
+
+Viventta, mismo rango: Local e IFRS con 87 cuentas, D = C = 1.674.706.792,04; terceros con 156 filas y 74 cuentas, D 652.060.361,21, C 619.715.075,75.
+
+Para comparar con SAP: `07_validacion_balances_area_terceros.sql` (Indicadores_Firplak) ya usa la regla Común. El query original de Contabilidad da otro saldo inicial, porque deja por fuera los asientos sin área.
 
 ## Dónde está cada cosa
 
 | Pieza | Ubicación |
 |---|---|
 | Tablas y SP (`Informe_mov_area_diario`, `Informe_mov_terceros_diario`, `Informe_terceros`, `Informe_cuentas_contables`, `sp_Actualizar_Informe_balance_areas`) | `sql/estados-financieros/06_balances_area_terceros.sql`, repositorio Indicadores_Firplak (PR #34) |
-| Validación contra los queries originales | `sql/estados-financieros/07_validacion_balances_area_terceros.sql`, mismo repositorio |
+| Validación contra SAP (con la regla Común) | `sql/estados-financieros/07_validacion_balances_area_terceros.sql`, mismo repositorio |
+| Impacto de los asientos sin área | `sql/estados-financieros/08_impacto_asientos_sin_area.sql`, mismo repositorio (PR #44) |
 | Endpoints | `src/estados-financieros.ts` y `src/server.ts` de firplak-reporting-api (PR #14, mergeado y desplegado); documentados en su README |
 | Reglas y bitácora | `llm-wiki/proyectos/estados-financieros.md` de Indicadores_Firplak |
 
